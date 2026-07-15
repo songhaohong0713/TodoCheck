@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Sequence
+
+from PySide6.QtCore import QPoint, QRect, QSize
+
+
+@dataclass(frozen=True)
+class AppSettings:
+    pet_id: str = "chicken_default"
+    pet_x: int | None = None
+    pet_y: int | None = None
+    launch_at_startup: bool = False
+    reduce_motion: bool = False
+
+
+class SettingsStore:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def load(self) -> AppSettings:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            return AppSettings(**data)
+        except (OSError, json.JSONDecodeError, TypeError):
+            return AppSettings()
+
+    def save(self, settings: AppSettings) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = self.path.with_name(f"{self.path.name}.tmp")
+        temporary_path.write_text(
+            json.dumps(asdict(settings), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        temporary_path.replace(self.path)
+
+
+def clamp_to_available_geometry(
+    point: QPoint | None,
+    size: QSize,
+    screens: Sequence[QRect],
+) -> QPoint:
+    if not screens:
+        return QPoint(point) if point is not None else QPoint()
+
+    if point is None:
+        primary = screens[0]
+        return QPoint(
+            primary.right() - size.width() + 1 - 24,
+            primary.bottom() - size.height() + 1 - 24,
+        )
+
+    def distance_squared(rect: QRect) -> int:
+        nearest_x = min(max(point.x(), rect.left()), rect.right())
+        nearest_y = min(max(point.y(), rect.top()), rect.bottom())
+        return (point.x() - nearest_x) ** 2 + (point.y() - nearest_y) ** 2
+
+    nearest = min(screens, key=distance_squared)
+    maximum_x = nearest.right() - size.width() + 1
+    maximum_y = nearest.bottom() - size.height() + 1
+    return QPoint(
+        min(max(point.x(), nearest.left()), maximum_x),
+        min(max(point.y(), nearest.top()), maximum_y),
+    )
