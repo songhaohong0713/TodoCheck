@@ -3,20 +3,11 @@ from __future__ import annotations
 import os
 import sqlite3
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Iterator
 
-
-@dataclass(frozen=True)
-class Todo:
-    id: int
-    title: str
-    completed: bool
-    plan_date: str
-    created_at: str
-    completed_at: str | None
+from app.models import Todo
 
 
 class TodoDatabase:
