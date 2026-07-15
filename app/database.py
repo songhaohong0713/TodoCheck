@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
@@ -12,16 +13,42 @@ from app.models import Todo
 
 class TodoDatabase:
     def __init__(self, path: Path | None = None) -> None:
+        use_default_path = path is None
         self.path = path or self._default_path()
+        self.recovery_backup: Path | None = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._initialize()
+        if use_default_path:
+            self._copy_legacy_database()
+        try:
+            self._initialize()
+        except sqlite3.DatabaseError:
+            self._recover_corrupt_database()
+            self._initialize()
 
     @staticmethod
     def _default_path() -> Path:
         local_app_data = os.getenv("LOCALAPPDATA")
         if local_app_data:
-            return Path(local_app_data) / "DailyTodo" / "todo.db"
-        return Path.home() / ".daily_todo" / "todo.db"
+            return Path(local_app_data) / "TodoCheck" / "todo.db"
+        return Path.home() / ".todocheck" / "todo.db"
+
+    def _copy_legacy_database(self) -> None:
+        local_app_data = os.getenv("LOCALAPPDATA")
+        if not local_app_data or self.path.exists():
+            return
+        legacy_path = Path(local_app_data) / "DailyTodo" / "todo.db"
+        if legacy_path.exists():
+            shutil.copy2(legacy_path, self.path)
+
+    def _recover_corrupt_database(self) -> None:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup = self.path.with_name(f"todo.corrupt-{stamp}.db")
+        suffix = 1
+        while backup.exists():
+            backup = self.path.with_name(f"todo.corrupt-{stamp}-{suffix}.db")
+            suffix += 1
+        self.path.replace(backup)
+        self.recovery_backup = backup
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -43,10 +70,17 @@ class TodoDatabase:
                     completed INTEGER NOT NULL DEFAULT 0,
                     plan_date TEXT NOT NULL,
                     created_at TEXT NOT NULL,
-                    completed_at TEXT
+                    completed_at TEXT,
+                    deleted_at TEXT
                 )
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(todos)").fetchall()
+            }
+            if "deleted_at" not in columns:
+                connection.execute("ALTER TABLE todos ADD COLUMN deleted_at TEXT")
 
     def list_for_date(self, plan_date: date) -> list[Todo]:
         with self._connect() as connection:
@@ -54,21 +88,22 @@ class TodoDatabase:
                 """
                 SELECT id, title, completed, plan_date, created_at, completed_at
                 FROM todos
-                WHERE plan_date = ?
+                WHERE plan_date = ? AND deleted_at IS NULL
                 ORDER BY completed ASC, id DESC
                 """,
                 (plan_date.isoformat(),),
             ).fetchall()
         return [self._to_todo(row) for row in rows]
 
-    def list_for_today_dashboard(self, today: date) -> list[Todo]:
+    def list_dashboard(self, today: date) -> list[Todo]:
         """Return today's tasks plus every unfinished task from an earlier date."""
         with self._connect() as connection:
             rows = connection.execute(
                 """
                 SELECT id, title, completed, plan_date, created_at, completed_at
                 FROM todos
-                WHERE plan_date = ? OR (plan_date < ? AND completed = 0)
+                WHERE deleted_at IS NULL
+                  AND (plan_date = ? OR (plan_date < ? AND completed = 0))
                 ORDER BY
                     CASE WHEN plan_date < ? THEN 0 ELSE 1 END,
                     plan_date ASC,
@@ -78,6 +113,10 @@ class TodoDatabase:
                 (today.isoformat(), today.isoformat(), today.isoformat()),
             ).fetchall()
         return [self._to_todo(row) for row in rows]
+
+    def list_for_today_dashboard(self, today: date) -> list[Todo]:
+        """Compatibility alias for callers predating the TodoCheck storage API."""
+        return self.list_dashboard(today)
 
     def add(self, title: str, plan_date: date) -> int:
         now = datetime.now().isoformat(timespec="seconds")
@@ -114,6 +153,29 @@ class TodoDatabase:
     def delete(self, todo_id: int) -> None:
         with self._connect() as connection:
             connection.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
+
+    def soft_delete(self, todo_id: int, now: datetime | None = None) -> None:
+        stamp = (now or datetime.now()).isoformat(timespec="seconds")
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE todos SET deleted_at = ? WHERE id = ?",
+                (stamp, todo_id),
+            )
+
+    def restore(self, todo_id: int) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE todos SET deleted_at = NULL WHERE id = ?",
+                (todo_id,),
+            )
+
+    def purge_expired_deletions(self, now: datetime) -> None:
+        cutoff = (now - timedelta(seconds=5)).isoformat(timespec="seconds")
+        with self._connect() as connection:
+            connection.execute(
+                "DELETE FROM todos WHERE deleted_at IS NOT NULL AND deleted_at <= ?",
+                (cutoff,),
+            )
 
     def postpone(self, todo_id: int, target_date: date) -> None:
         with self._connect() as connection:
