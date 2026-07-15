@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import tempfile
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -39,13 +40,30 @@ class TodoDatabase:
             return
         legacy_path = Path(local_app_data) / "DailyTodo" / "todo.db"
         if legacy_path.exists():
-            source = sqlite3.connect(legacy_path)
-            destination = sqlite3.connect(self.path)
+            temporary_file = tempfile.NamedTemporaryFile(
+                dir=self.path.parent,
+                prefix=f"{self.path.name}.migration-",
+                suffix=".tmp",
+                delete=False,
+            )
+            temporary_path = Path(temporary_file.name)
+            temporary_file.close()
+            source: sqlite3.Connection | None = None
+            destination: sqlite3.Connection | None = None
             try:
-                source.backup(destination)
-            finally:
-                destination.close()
-                source.close()
+                try:
+                    source = sqlite3.connect(legacy_path)
+                    destination = sqlite3.connect(temporary_path)
+                    source.backup(destination)
+                finally:
+                    if destination is not None:
+                        destination.close()
+                    if source is not None:
+                        source.close()
+                temporary_path.replace(self.path)
+            except BaseException:
+                temporary_path.unlink(missing_ok=True)
+                raise
 
     def _recover_corrupt_database(self) -> None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
