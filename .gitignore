@@ -5,6 +5,7 @@ build/
 dist/
 *.spec
 data/*.db
+data/**/*.db
 .runtime-test/
 .pixel-test/
 .calendar-test/
