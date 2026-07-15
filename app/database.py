@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -21,7 +20,9 @@ class TodoDatabase:
             self._copy_legacy_database()
         try:
             self._initialize()
-        except sqlite3.DatabaseError:
+        except sqlite3.DatabaseError as error:
+            if not self._is_corrupt_database(error):
+                raise
             self._recover_corrupt_database()
             self._initialize()
 
@@ -38,7 +39,13 @@ class TodoDatabase:
             return
         legacy_path = Path(local_app_data) / "DailyTodo" / "todo.db"
         if legacy_path.exists():
-            shutil.copy2(legacy_path, self.path)
+            source = sqlite3.connect(legacy_path)
+            destination = sqlite3.connect(self.path)
+            try:
+                source.backup(destination)
+            finally:
+                destination.close()
+                source.close()
 
     def _recover_corrupt_database(self) -> None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -49,6 +56,35 @@ class TodoDatabase:
             suffix += 1
         self.path.replace(backup)
         self.recovery_backup = backup
+
+    def _is_corrupt_database(self, error: sqlite3.DatabaseError) -> bool:
+        corruption_codes = {
+            code
+            for code in (
+                getattr(sqlite3, "SQLITE_CORRUPT", None),
+                getattr(sqlite3, "SQLITE_NOTADB", None),
+            )
+            if code is not None
+        }
+        if getattr(error, "sqlite_errorcode", None) in corruption_codes:
+            return True
+
+        corruption_messages = ("file is not a database", "database disk image is malformed")
+        if any(message in str(error).lower() for message in corruption_messages):
+            return True
+
+        try:
+            with self._connect() as connection:
+                result = connection.execute("PRAGMA integrity_check").fetchone()
+        except sqlite3.DatabaseError as check_error:
+            return (
+                getattr(check_error, "sqlite_errorcode", None) in corruption_codes
+                or any(
+                    message in str(check_error).lower()
+                    for message in corruption_messages
+                )
+            )
+        return result is not None and result[0] != "ok"
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
