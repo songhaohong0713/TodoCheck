@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from math import ceil
 from typing import Callable
 
 from PySide6.QtCore import QTimer, Qt, Signal
@@ -48,6 +49,7 @@ class TodoPanel(QWidget):
         self._rows: list[TaskRow] = []
         self._section_rows: dict[str, list[TaskRow]] = {}
         self._deleted_id: int | None = None
+        self._undo_deadline: datetime | None = None
         self.setFixedWidth(self.PANEL_WIDTH)
         self.setObjectName("outerFrame")
         self.setStyleSheet(panel_stylesheet(load_fonts()))
@@ -117,6 +119,7 @@ class TodoPanel(QWidget):
         self.undo_timer = QTimer(self)
         self.undo_timer.setSingleShot(True)
         self.undo_timer.setInterval(5000)
+        self.undo_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.undo_timer.timeout.connect(self._expire_undo)
         self.resize(self.PANEL_WIDTH, 520)
 
@@ -184,6 +187,7 @@ class TodoPanel(QWidget):
             return
         self.database.restore(self._deleted_id)
         self._deleted_id = None
+        self._undo_deadline = None
         self.undo_timer.stop()
         self.undo_bar.hide()
         self.refresh()
@@ -219,13 +223,22 @@ class TodoPanel(QWidget):
     def _delete(self, todo_id: int) -> None:
         if self._deleted_id is not None:
             self.database.delete(self._deleted_id)
-        self.database.soft_delete(todo_id)
+        deleted_at = self._now_provider()
+        self.database.soft_delete(todo_id, now=deleted_at)
         self._deleted_id = todo_id
+        self._undo_deadline = deleted_at + timedelta(seconds=5)
         self.undo_bar.show()
         self.undo_timer.start()
         self.refresh()
 
     def _expire_undo(self) -> None:
-        self.database.purge_expired_deletions(self._now_provider())
+        now = self._now_provider()
+        if self._undo_deadline is not None and now < self._undo_deadline:
+            remaining_ms = max(1, ceil((self._undo_deadline - now).total_seconds() * 1000))
+            self.undo_timer.start(remaining_ms)
+            return
+        self.undo_timer.stop()
+        self.database.purge_expired_deletions(now)
         self._deleted_id = None
+        self._undo_deadline = None
         self.undo_bar.hide()
