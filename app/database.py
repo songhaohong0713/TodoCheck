@@ -240,6 +240,17 @@ class TodoDatabase:
                 (stamp, todo_id),
             )
 
+    def replace_pending_delete(
+        self, previous_id: int, todo_id: int, now: datetime | None = None
+    ) -> None:
+        """Finalize the previous deletion and stage the next one atomically."""
+        stamp = (now or datetime.now()).isoformat(timespec="seconds")
+        with self._connect() as connection:
+            connection.execute("DELETE FROM todos WHERE id = ?", (previous_id,))
+            connection.execute(
+                "UPDATE todos SET deleted_at = ? WHERE id = ?", (stamp, todo_id)
+            )
+
     def restore(self, todo_id: int) -> None:
         with self._connect() as connection:
             connection.execute(

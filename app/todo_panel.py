@@ -289,8 +289,11 @@ class TodoPanel(QWidget):
         deleted_at = self._now_provider()
         try:
             if self._deleted_id is not None:
-                self.database.delete(self._deleted_id)
-            self.database.soft_delete(todo_id, now=deleted_at)
+                self.database.replace_pending_delete(
+                    self._deleted_id, todo_id, now=deleted_at
+                )
+            else:
+                self.database.soft_delete(todo_id, now=deleted_at)
         except sqlite3.Error:
             self._notify_database_error()
             self.refresh()
