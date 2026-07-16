@@ -9,6 +9,13 @@ from PySide6.QtGui import QFont, QFontDatabase
 FONT_DIRECTORY = Path(__file__).resolve().parent / "resources" / "fonts"
 ARK_PIXEL_FONT = FONT_DIRECTORY / "ark-pixel-12px-proportional-zh_cn.ttf"
 FALLBACK_FONT = "Microsoft YaHei"
+WOOD_OUTER = "#75411F"
+WOOD_INNER = "#A85F25"
+OUTLINE = "#4B2817"
+PAPER = "#F6CF78"
+TASK_PAPER = "#FFE39A"
+EDITOR_PAPER = "#FFF0BD"
+PRIMARY = "#D9943E"
 TODOCHECK_UI_COPY = "今日任务日历输入任务添加任务已删除删除撤销历史未完成今日创建当日任务未完成已完成…"
 
 
@@ -34,8 +41,14 @@ def pixel_font(family: str, size: int = 12, *, bold: bool = False) -> QFont:
 def panel_stylesheet(font_family: str) -> str:
     return f"""
         QWidget {{ color: #4b2b1c; font-family: \"{font_family}\"; font-size: 12px; }}
-        QWidget#outerFrame {{ background: #75411f; border: 4px solid #4b2817; }}
-        QWidget#paper {{ background: #fff0b8; border: 3px solid #c17a37; }}
+        QWidget#outerFrame {{ background: {WOOD_OUTER}; border: 4px solid {OUTLINE}; }}
+        QWidget#woodInner {{ background: {WOOD_INNER}; }}
+        QWidget#paper {{ background: {PAPER}; }}
+        QStackedWidget {{ background: {PAPER}; border: 0; }}
+        QWidget#listPage {{ background: {PAPER}; }}
+        QScrollArea#taskScroll {{ background: {PAPER}; border: 0; }}
+        QWidget#taskViewport {{ background: {PAPER}; }}
+        QWidget#rowsHost {{ background: {PAPER}; }}
         QLabel#heading {{ color: #622d19; font-size: 24px; font-weight: bold; }}
         QLabel#sectionLabel {{ color: #8a4c29; font-weight: bold; padding-top: 4px; }}
         QLineEdit {{ background: #fff8d7; border: 2px solid #8e512d; padding: 6px; }}
@@ -52,5 +65,5 @@ def panel_stylesheet(font_family: str) -> str:
         QWidget#undoBar {{ background: #57311e; color: #fff2c1; }}
         QWidget#undoBar QLabel {{ color: #fff2c1; }}
         QWidget#undoBar QPushButton {{ color: #fff2c1; background: #8b552e; border-color: #d99a45; }}
-        QCalendarWidget QWidget {{ background: #fff0b8; alternate-background-color: #f4d888; }}
+        QCalendarWidget QWidget {{ background: {PAPER}; alternate-background-color: #f4d888; }}
     """
