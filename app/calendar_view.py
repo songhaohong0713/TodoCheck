@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Callable, Mapping
 
-from PySide6.QtCore import QDate, QRect, Signal
+from PySide6.QtCore import QDate, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCalendarWidget, QToolButton
 
@@ -69,7 +69,7 @@ class CalendarView(QCalendarWidget):
         painter.save()
         if day == self._today:
             painter.setPen(QPen(self.TODAY_OUTLINE_COLOR, 2))
-            painter.setBrush(QColor())
+            painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(rect.adjusted(1, 1, -2, -2))
 
         color = self.marker_color(self._month_statuses.get(day, DayStatus.EMPTY))

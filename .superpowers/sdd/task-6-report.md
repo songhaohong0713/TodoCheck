@@ -48,3 +48,32 @@ Additional check: `git diff --check` exited 0 with no whitespace errors.
 - Status storage is copied on input/output so callers cannot mutate calendar state without repainting.
 - Placement uses inclusive `QRect` coordinates consistently and handles work areas smaller than the requested panel by shrinking to fit.
 - The implementation is limited to Task 6's new modules and tests; integration into the future panel layer remains intentionally out of scope.
+
+## Review fix: today's outline must not fill the cell
+
+### RED evidence
+
+Command:
+
+```text
+D:\Document\todo\.venv\Scripts\python.exe -m unittest tests.test_calendar_view.CalendarViewTests.test_today_outline_does_not_fill_the_cell_background -v
+```
+
+Result before the fix: exit code 1. The rendered interior pixel was opaque black:
+
+```text
+AssertionError: QColor("black") == image.pixelColor(40, 10)
+Ran 1 test in 0.292s
+FAILED (failures=1)
+```
+
+### GREEN evidence
+
+The same command after changing the outline brush to `Qt.BrushStyle.NoBrush`: exit code 0:
+
+```text
+Ran 1 test in 0.013s
+OK
+```
+
+Post-fix focused verification ran 10 tests with exit code 0; full discovery ran 43 tests with exit code 0.
