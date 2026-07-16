@@ -198,8 +198,7 @@ class TaskRow(QWidget):
             or self.hasFocus()
             or self.isAncestorOf(QApplication.focusWidget())
         )
-        self.edit_button.setVisible(visible)
-        self.delete_button.setVisible(visible)
+        self.row_actions.setVisible(visible)
 
     def _completion_toggled(self, completed: bool) -> None:
         self._update_checkbox_accessibility(completed)
