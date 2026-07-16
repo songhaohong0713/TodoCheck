@@ -1,0 +1,198 @@
+"""Application lifecycle coordination for the TodoCheck desktop pet."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import replace
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import Callable
+
+from PySide6.QtCore import QEvent, QObject, QPoint, QTimer
+from PySide6.QtGui import QAction, QCursor, QIcon
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+from app.database import TodoDatabase
+from app.geometry import place_panel
+from app.pet_assets import PetAssetLoader
+from app.pet_window import PetWindow
+from app.settings import SettingsStore, clamp_to_available_geometry
+from app.todo_panel import TodoPanel
+
+
+RESOURCE_ROOT = Path(__file__).resolve().parent / "resources"
+
+
+def _default_settings_path() -> Path:
+    local = os.getenv("LOCALAPPDATA")
+    root = Path(local) / "TodoCheck" if local else Path.home() / ".todocheck"
+    return root / "settings.json"
+
+
+class AppController(QObject):
+    """Own and coordinate the database, pet, task panel, tray, and timers."""
+
+    def __init__(
+        self,
+        app: QApplication,
+        *,
+        database: TodoDatabase | None = None,
+        settings_store: SettingsStore | None = None,
+        today_provider: Callable[[], date] | None = None,
+        now_provider: Callable[[], datetime] | None = None,
+    ) -> None:
+        super().__init__(app)
+        self.app = app
+        self.database = database or TodoDatabase()
+        self.settings_store = settings_store or SettingsStore(_default_settings_path())
+        self.settings = self.settings_store.load()
+        self._today_provider = today_provider or date.today
+        self._now_provider = now_provider or datetime.now
+        pack = PetAssetLoader(RESOURCE_ROOT / "pets").load(self.settings.pet_id)
+        self.pet = PetWindow(pack, reduce_motion=self.settings.reduce_motion)
+        self.panel = TodoPanel(self.database, today_provider=self._today_provider)
+        self.tray = QSystemTrayIcon(QIcon(str(RESOURCE_ROOT / "chick.ico")), self)
+        self.tray.setToolTip("TodoCheck")
+        self._build_tray_menu()
+        self.midnight_timer = QTimer(self)
+        self.midnight_timer.setSingleShot(True)
+        self.midnight_timer.timeout.connect(self.refresh_for_new_day)
+        self.celebrate_timer = QTimer(self)
+        self.celebrate_timer.setSingleShot(True)
+        self.celebrate_timer.setInterval(1200)
+        self.celebrate_timer.timeout.connect(self._update_pet_attention)
+        self._started = False
+
+        self.pet.activated.connect(self.toggle_panel)
+        self.pet.position_changed.connect(self._save_pet_position)
+        self.pet.show_today_requested.connect(self.show_today)
+        self.pet.hide_requested.connect(self.panel.hide)
+        self.pet.exit_requested.connect(self.shutdown)
+        self.panel.dismiss_requested.connect(self.panel.hide)
+
+    def _build_tray_menu(self) -> None:
+        menu = QMenu()
+        show_action = QAction("显示今日任务", menu)
+        show_action.triggered.connect(self.show_today)
+        menu.addAction(show_action)
+        hide_action = QAction("隐藏", menu)
+        hide_action.triggered.connect(self.panel.hide)
+        menu.addAction(hide_action)
+        menu.addSeparator()
+        exit_action = QAction("退出 TodoCheck", menu)
+        exit_action.triggered.connect(self.shutdown)
+        menu.addAction(exit_action)
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(self._tray_activated)
+
+    def start(self) -> None:
+        if self._started:
+            return
+        self._started = True
+        screens = [screen.availableGeometry() for screen in self.app.screens()]
+        stored = None
+        if self.settings.pet_x is not None and self.settings.pet_y is not None:
+            stored = QPoint(self.settings.pet_x, self.settings.pet_y)
+        self.pet.move(clamp_to_available_geometry(stored, self.pet.size(), screens))
+        self.pet.show()
+        self.tray.show()
+        self.app.installEventFilter(self)
+        self._wire_task_rows()
+        self._update_pet_attention()
+        self._schedule_midnight_refresh()
+        if self.database.recovery_backup is not None:
+            self.tray.showMessage(
+                "TodoCheck 已恢复数据库",
+                f"损坏的数据库已备份到：{self.database.recovery_backup}",
+                QSystemTrayIcon.MessageIcon.Warning,
+            )
+
+    def toggle_panel(self) -> None:
+        if self.panel.isVisible():
+            self.panel.hide()
+            return
+        self._position_panel()
+        self.panel.show()
+        self.panel.raise_()
+        self.panel.activateWindow()
+
+    def show_today(self) -> None:
+        self.panel.show_today()
+        self._wire_task_rows()
+        if not self.panel.isVisible():
+            self.toggle_panel()
+
+    def refresh_for_new_day(self) -> None:
+        self.panel.show_today()
+        self._wire_task_rows()
+        self._update_pet_attention()
+        self._schedule_midnight_refresh()
+
+    def shutdown(self) -> None:
+        self.midnight_timer.stop()
+        self.celebrate_timer.stop()
+        self.app.removeEventFilter(self)
+        self.panel.close()
+        self.pet.close()
+        self.tray.hide()
+        self._started = False
+        self.app.quit()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.MouseButtonPress and self.panel.isVisible():
+            global_pos = getattr(event, "globalPosition", lambda: QCursor.pos())().toPoint()
+            if not self.panel.frameGeometry().contains(global_pos):
+                self.panel.request_outside_dismissal()
+        return super().eventFilter(watched, event)
+
+    def _position_panel(self) -> None:
+        screen = self.app.screenAt(self.pet.frameGeometry().center()) or self.app.primaryScreen()
+        if screen is None:
+            return
+        target = place_panel(
+            self.pet.frameGeometry(), self.panel.size(), screen.availableGeometry()
+        )
+        self.panel.setGeometry(target)
+
+    def _save_pet_position(self, position: QPoint) -> None:
+        self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
+        self.settings_store.save(self.settings)
+        if self.panel.isVisible():
+            self._position_panel()
+
+    def _wire_task_rows(self) -> None:
+        for row in self.panel.task_rows():
+            if not row.property("controllerCompletionConnected"):
+                row.completion_changed.connect(self._task_completion_changed)
+                row.setProperty("controllerCompletionConnected", True)
+
+    def _task_completion_changed(self, todo_id: int, completed: bool) -> None:
+        del todo_id
+        if completed:
+            self.pet.set_state("celebrate")
+            self.celebrate_timer.start()
+        self._update_pet_attention()
+
+    def _update_pet_attention(self) -> None:
+        unfinished = any(
+            not todo.completed
+            for todo in self.database.list_dashboard(self._today_provider())
+        )
+        self.pet.set_attention_visible(unfinished)
+        if not self.celebrate_timer.isActive():
+            self.pet.set_state("attention" if unfinished else "idle")
+
+    def _schedule_midnight_refresh(self) -> None:
+        now = self._now_provider()
+        next_refresh = datetime.combine(
+            now.date() + timedelta(days=1), time.min
+        ) + timedelta(seconds=1)
+        milliseconds = max(1, int((next_refresh - now).total_seconds() * 1000))
+        self.midnight_timer.start(min(milliseconds, 2_147_483_647))
+
+    def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self.toggle_panel()
