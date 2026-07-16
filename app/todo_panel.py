@@ -267,7 +267,8 @@ class TodoPanel(QWidget):
     def can_dismiss_from_outside_click(self) -> bool:
         """Return whether a controller may dismiss for an outside pointer press."""
         focused = QApplication.focusWidget()
-        return focused is not self.add_input and not any(
+        add_editor_open = self.addStack.currentWidget() is self.addEditorPage
+        return not add_editor_open and not any(
             row.title_edit is focused for row in self._rows
         )
 
