@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from datetime import date
+from typing import Callable, Mapping
+
+from PySide6.QtCore import QDate, QRect, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QCalendarWidget, QToolButton
+
+from app.models import DayStatus
+
+
+class CalendarView(QCalendarWidget):
+    """Calendar with historical task status markers and no future selection."""
+
+    date_selected = Signal(object)
+
+    INCOMPLETE_COLOR = QColor("#c33b32")
+    COMPLETE_COLOR = QColor("#4f8f3a")
+    TODAY_OUTLINE_COLOR = QColor("#7b4a2b")
+
+    def __init__(
+        self,
+        parent=None,
+        *,
+        today_provider: Callable[[], date] | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._today_provider = today_provider or date.today
+        self._today = self._today_provider()
+        self._month_statuses: dict[date, DayStatus] = {}
+        self.setMaximumDate(self._to_qdate(self._today))
+        self.clicked.connect(self._emit_date_selected)
+        self.currentPageChanged.connect(self._update_next_month_navigation)
+        self._update_next_month_navigation(self.yearShown(), self.monthShown())
+
+    @property
+    def month_statuses(self) -> dict[date, DayStatus]:
+        return dict(self._month_statuses)
+
+    @property
+    def legend_entries(self) -> tuple[tuple[DayStatus, str], ...]:
+        return (
+            (DayStatus.INCOMPLETE, "未完成"),
+            (DayStatus.COMPLETE, "已完成"),
+        )
+
+    @property
+    def today_outline_color(self) -> QColor:
+        return QColor(self.TODAY_OUTLINE_COLOR)
+
+    def marker_color(self, status: DayStatus) -> QColor:
+        if status is DayStatus.INCOMPLETE:
+            return QColor(self.INCOMPLETE_COLOR)
+        if status is DayStatus.COMPLETE:
+            return QColor(self.COMPLETE_COLOR)
+        return QColor()
+
+    def is_date_enabled(self, value: date) -> bool:
+        return value <= self._today
+
+    def set_month_statuses(self, statuses: Mapping[date, DayStatus]) -> None:
+        self._month_statuses = dict(statuses)
+        self.updateCells()
+
+    def paintCell(self, painter: QPainter, rect: QRect, value: QDate) -> None:
+        super().paintCell(painter, rect, value)
+        day = date(value.year(), value.month(), value.day())
+        painter.save()
+        if day == self._today:
+            painter.setPen(QPen(self.TODAY_OUTLINE_COLOR, 2))
+            painter.setBrush(QColor())
+            painter.drawRect(rect.adjusted(1, 1, -2, -2))
+
+        color = self.marker_color(self._month_statuses.get(day, DayStatus.EMPTY))
+        if color.isValid():
+            marker_size = max(3, min(6, rect.width() // 5, rect.height() // 5))
+            marker = QRect(
+                rect.right() - marker_size - 2,
+                rect.bottom() - marker_size - 2,
+                marker_size,
+                marker_size,
+            )
+            painter.fillRect(marker, color)
+        painter.restore()
+
+    def _emit_date_selected(self, value: QDate) -> None:
+        day = date(value.year(), value.month(), value.day())
+        if self.is_date_enabled(day):
+            self.date_selected.emit(day)
+
+    def _update_next_month_navigation(self, year: int, month: int) -> None:
+        next_button = self.findChild(QToolButton, "qt_calendar_nextmonth")
+        if next_button is not None:
+            next_button.setEnabled((year, month) < (self._today.year, self._today.month))
+
+    @staticmethod
+    def _to_qdate(value: date) -> QDate:
+        return QDate(value.year, value.month, value.day)
