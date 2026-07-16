@@ -28,9 +28,9 @@ class TaskRow(QWidget):
         self.title_edit.setFrame(False)
         self.title_edit.setReadOnly(read_only)
         layout.addWidget(self.title_edit, 1)
-        self.delete_button = QPushButton("×")
+        self.delete_button = QPushButton("删除")
         self.delete_button.setObjectName("deleteButton")
-        self.delete_button.setFixedWidth(24)
+        self.delete_button.setFixedWidth(42)
         self.delete_button.setVisible(not read_only)
         layout.addWidget(self.delete_button)
 

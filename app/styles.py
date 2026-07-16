@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from functools import lru_cache
 
 from PySide6.QtGui import QFont, QFontDatabase
 
@@ -8,8 +9,10 @@ from PySide6.QtGui import QFont, QFontDatabase
 FONT_DIRECTORY = Path(__file__).resolve().parent / "resources" / "fonts"
 ARK_PIXEL_FONT = FONT_DIRECTORY / "ark-pixel-12px-proportional-zh_cn.ttf"
 FALLBACK_FONT = "Microsoft YaHei"
+TODOCHECK_UI_COPY = "今日任务日历输入任务添加任务已删除删除撤销历史未完成今日创建当日任务未完成已完成…"
 
 
+@lru_cache(maxsize=1)
 def load_fonts() -> str:
     """Load the bundled pixel font, falling back to a common Chinese UI font."""
     if ARK_PIXEL_FONT.is_file():

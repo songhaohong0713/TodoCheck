@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Callable
 
 from PySide6.QtCore import QTimer, Qt, Signal
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QVBoxLayout,
     QWidget,
+    QApplication,
 )
 
 from app.calendar_view import CalendarView
@@ -34,12 +35,14 @@ class TodoPanel(QWidget):
         task_service: TaskService | None = None,
         *,
         today_provider: Callable[[], date] | None = None,
+        now_provider: Callable[[], datetime] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
         self.database = database
         self.task_service = task_service or TaskService()
         self._today_provider = today_provider or date.today
+        self._now_provider = now_provider or datetime.now
         self._today = self._today_provider()
         self.selected_date = self._today
         self._rows: list[TaskRow] = []
@@ -164,6 +167,18 @@ class TodoPanel(QWidget):
     def visible_titles(self, section: str) -> list[str]:
         return [row.title for row in self._section_rows.get(section, [])]
 
+    def can_dismiss_from_outside_click(self) -> bool:
+        """Return whether a controller may dismiss for an outside pointer press."""
+        focused = QApplication.focusWidget()
+        return not any(row.title_edit is focused for row in self._rows)
+
+    def request_outside_dismissal(self) -> bool:
+        """Emit the controller-facing dismissal request when editing does not own focus."""
+        if not self.can_dismiss_from_outside_click():
+            return False
+        self.dismiss_requested.emit()
+        return True
+
     def undo_delete(self) -> None:
         if self._deleted_id is None:
             return
@@ -202,6 +217,8 @@ class TodoPanel(QWidget):
         self.database.update_title(todo_id, title)
 
     def _delete(self, todo_id: int) -> None:
+        if self._deleted_id is not None:
+            self.database.delete(self._deleted_id)
         self.database.soft_delete(todo_id)
         self._deleted_id = todo_id
         self.undo_bar.show()
@@ -209,12 +226,6 @@ class TodoPanel(QWidget):
         self.refresh()
 
     def _expire_undo(self) -> None:
-        self.database.purge_expired_deletions(date_time_now())
+        self.database.purge_expired_deletions(self._now_provider())
         self._deleted_id = None
         self.undo_bar.hide()
-
-
-def date_time_now():
-    from datetime import datetime
-
-    return datetime.now()
