@@ -133,11 +133,10 @@ class TaskRow(QWidget):
         title = title.strip()
         if not title:
             return
-        changed = title != self._saved_title
         self._saved_title = title
         self.title_label.setText(title)
         self.title_edit.setText(title)
-        if changed and not self.is_read_only:
+        if not self.is_read_only:
             self.title_changed.emit(self.todo_id, title)
 
     def request_delete(self) -> None:
