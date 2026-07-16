@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import sqlite3
 from datetime import date, datetime, timedelta
 from math import ceil
 from typing import Callable
 
-from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
     QApplication,
+    QMessageBox,
 )
 
 from app.calendar_view import CalendarView
@@ -28,9 +30,15 @@ from app.task_service import TaskService
 
 class TodoPanel(QWidget):
     dismiss_requested = Signal()
+    window_deactivated = Signal()
     tasks_changed = Signal()
     completion_changed = Signal(int, bool)
     PANEL_WIDTH = 334
+
+    def event(self, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.WindowDeactivate:
+            self.window_deactivated.emit()
+        return super().event(event)
 
     def __init__(
         self,
@@ -39,6 +47,7 @@ class TodoPanel(QWidget):
         *,
         today_provider: Callable[[], date] | None = None,
         now_provider: Callable[[], datetime] | None = None,
+        error_notifier: Callable[[str], None] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
@@ -46,6 +55,7 @@ class TodoPanel(QWidget):
         self.task_service = task_service or TaskService()
         self._today_provider = today_provider or date.today
         self._now_provider = now_provider or datetime.now
+        self._error_notifier = error_notifier or self._show_database_error
         self._today = self._today_provider()
         self.selected_date = self._today
         self._rows: list[TaskRow] = []
@@ -106,6 +116,7 @@ class TodoPanel(QWidget):
 
         self.calendar = CalendarView(today_provider=self._today_provider)
         self.calendar.date_selected.connect(self.show_date)
+        self.calendar.currentPageChanged.connect(self._refresh_calendar_statuses)
         self.stack.addWidget(self.calendar)
 
         self.undo_bar = QWidget(objectName="undoBar")
@@ -138,31 +149,63 @@ class TodoPanel(QWidget):
         self.refresh()
 
     def show_calendar(self) -> None:
+        self._refresh_calendar_statuses()
         self.stack.setCurrentWidget(self.calendar)
+
+    def refresh_for_new_day(self) -> None:
+        """Move both task and calendar views onto the new live date boundary."""
+        self.calendar.refresh_today()
+        self.calendar.setCurrentPage(
+            self._today_provider().year, self._today_provider().month
+        )
+        self.show_today()
 
     def refresh(self) -> None:
         current_today = self._today_provider()
-        if self.selected_date == self._today and current_today != self._today:
-            self.selected_date = current_today
+        selected_date = self.selected_date
+        if selected_date == self._today and current_today != self._today:
+            selected_date = current_today
+        is_today = selected_date == current_today
+        try:
+            statuses = self.database.month_statuses(
+                self.calendar.yearShown(), self.calendar.monthShown()
+            )
+            if is_today:
+                groups = self.task_service.group_dashboard(
+                    self.database.list_dashboard(current_today), current_today
+                )
+                sections = (
+                    ("historical_unfinished", "历史未完成", groups.historical_unfinished, False),
+                    ("today_created", "今日创建", groups.today_created, False),
+                )
+            else:
+                sections = (
+                    ("selected_date", "当日任务", self.database.list_for_date(selected_date), True),
+                )
+        except sqlite3.Error:
+            self._notify_database_error()
+            return
+
+        self.selected_date = selected_date
         self._today = current_today
+        self.calendar.refresh_today()
+        self.calendar.set_month_statuses(statuses)
         self._clear_rows()
-        today = current_today
-        is_today = self.selected_date == today
         self.add_input.setVisible(is_today)
         self.add_button.setVisible(is_today)
-        self.heading.setText("今日任务" if is_today else self.selected_date.strftime("%Y-%m-%d"))
-        if is_today:
-            groups = self.task_service.group_dashboard(self.database.list_dashboard(today), today)
-            self._add_section("historical_unfinished", "历史未完成", groups.historical_unfinished, False)
-            self._add_section("today_created", "今日创建", groups.today_created, False)
-        else:
-            self._add_section("selected_date", "当日任务", self.database.list_for_date(self.selected_date), True)
+        self.heading.setText("今日任务" if is_today else selected_date.strftime("%Y-%m-%d"))
+        for key, title, todos, read_only in sections:
+            self._add_section(key, title, todos, read_only)
 
     def add_task(self) -> None:
         title = self.add_input.text().strip()
         if not title or self.selected_date != self._today_provider():
             return
-        self.database.add(title, self._today_provider())
+        try:
+            self.database.add(title, self._today_provider())
+        except sqlite3.Error:
+            self._notify_database_error()
+            return
         self.add_input.clear()
         self.refresh()
         self.tasks_changed.emit()
@@ -188,7 +231,11 @@ class TodoPanel(QWidget):
     def undo_delete(self) -> None:
         if self._deleted_id is None:
             return
-        self.database.restore(self._deleted_id)
+        try:
+            self.database.restore(self._deleted_id)
+        except sqlite3.Error:
+            self._notify_database_error()
+            return
         self._deleted_id = None
         self._undo_deadline = None
         self.undo_timer.stop()
@@ -219,19 +266,35 @@ class TodoPanel(QWidget):
         self._section_rows.clear()
 
     def _set_completed(self, todo_id: int, completed: bool) -> None:
-        self.database.set_completed(todo_id, completed)
+        try:
+            self.database.set_completed(todo_id, completed)
+        except sqlite3.Error:
+            self._notify_database_error()
+            self.refresh()
+            return
+        self._refresh_calendar_statuses()
         self.completion_changed.emit(todo_id, completed)
         self.tasks_changed.emit()
 
     def _set_title(self, todo_id: int, title: str) -> None:
-        self.database.update_title(todo_id, title)
+        try:
+            self.database.update_title(todo_id, title)
+        except sqlite3.Error:
+            self._notify_database_error()
+            self.refresh()
+            return
         self.tasks_changed.emit()
 
     def _delete(self, todo_id: int) -> None:
-        if self._deleted_id is not None:
-            self.database.delete(self._deleted_id)
         deleted_at = self._now_provider()
-        self.database.soft_delete(todo_id, now=deleted_at)
+        try:
+            if self._deleted_id is not None:
+                self.database.delete(self._deleted_id)
+            self.database.soft_delete(todo_id, now=deleted_at)
+        except sqlite3.Error:
+            self._notify_database_error()
+            self.refresh()
+            return
         self._deleted_id = todo_id
         self._undo_deadline = deleted_at + timedelta(seconds=5)
         self.undo_bar.show()
@@ -246,8 +309,30 @@ class TodoPanel(QWidget):
             self.undo_timer.start(remaining_ms)
             return
         self.undo_timer.stop()
-        self.database.purge_expired_deletions(now)
+        try:
+            self.database.purge_expired_deletions(now)
+        except sqlite3.Error:
+            self._notify_database_error()
+            return
         self._deleted_id = None
         self._undo_deadline = None
         self.undo_bar.hide()
         self.tasks_changed.emit()
+
+    def _refresh_calendar_statuses(self, *_page: int) -> None:
+        try:
+            statuses = self.database.month_statuses(
+                self.calendar.yearShown(), self.calendar.monthShown()
+            )
+        except sqlite3.Error:
+            self._notify_database_error()
+            return
+        self.calendar.set_month_statuses(statuses)
+
+    def _notify_database_error(self) -> None:
+        self._error_notifier(
+            "保存任务失败，请检查磁盘空间或稍后重试。"
+        )
+
+    def _show_database_error(self, message: str) -> None:
+        QMessageBox.warning(self, "TodoCheck", message)

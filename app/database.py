@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
-from app.models import Todo
+from app.models import DayStatus, Todo
 
 
 class TodoDatabase:
@@ -167,6 +167,30 @@ class TodoDatabase:
                 (today.isoformat(), today.isoformat(), today.isoformat()),
             ).fetchall()
         return [self._to_todo(row) for row in rows]
+
+    def month_statuses(self, year: int, month: int) -> dict[date, DayStatus]:
+        """Return the completion marker for every non-empty day in a month."""
+        start = date(year, month, 1)
+        end = date(year + (month == 12), month % 12 + 1, 1)
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT plan_date, COUNT(*) AS task_count,
+                       SUM(completed) AS completed_count
+                FROM todos
+                WHERE deleted_at IS NULL AND plan_date >= ? AND plan_date < ?
+                GROUP BY plan_date
+                """,
+                (start.isoformat(), end.isoformat()),
+            ).fetchall()
+        return {
+            date.fromisoformat(row["plan_date"]): (
+                DayStatus.COMPLETE
+                if row["completed_count"] == row["task_count"]
+                else DayStatus.INCOMPLETE
+            )
+            for row in rows
+        }
 
     def list_for_today_dashboard(self, today: date) -> list[Todo]:
         """Compatibility alias for callers predating the TodoCheck storage API."""

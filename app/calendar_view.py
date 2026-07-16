@@ -5,7 +5,13 @@ from typing import Callable, Mapping
 
 from PySide6.QtCore import QDate, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QCalendarWidget, QToolButton
+from PySide6.QtWidgets import (
+    QCalendarWidget,
+    QHBoxLayout,
+    QLabel,
+    QToolButton,
+    QWidget,
+)
 
 from app.models import DayStatus
 
@@ -32,6 +38,7 @@ class CalendarView(QCalendarWidget):
         self.setMaximumDate(self._to_qdate(self._today))
         self.clicked.connect(self._emit_date_selected)
         self.currentPageChanged.connect(self._update_next_month_navigation)
+        self._build_legend()
         self._update_next_month_navigation(self.yearShown(), self.monthShown())
 
     @property
@@ -61,6 +68,13 @@ class CalendarView(QCalendarWidget):
 
     def set_month_statuses(self, statuses: Mapping[date, DayStatus]) -> None:
         self._month_statuses = dict(statuses)
+        self.updateCells()
+
+    def refresh_today(self) -> None:
+        """Refresh the live date boundary after the process crosses midnight."""
+        self._today = self._today_provider()
+        self.setMaximumDate(self._to_qdate(self._today))
+        self._update_next_month_navigation(self.yearShown(), self.monthShown())
         self.updateCells()
 
     def paintCell(self, painter: QPainter, rect: QRect, value: QDate) -> None:
@@ -93,6 +107,22 @@ class CalendarView(QCalendarWidget):
         next_button = self.findChild(QToolButton, "qt_calendar_nextmonth")
         if next_button is not None:
             next_button.setEnabled((year, month) < (self._today.year, self._today.month))
+
+    def _build_legend(self) -> None:
+        legend = QWidget(self, objectName="calendarLegend")
+        layout = QHBoxLayout(legend)
+        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setSpacing(5)
+        for status, copy in self.legend_entries:
+            marker = QLabel("■")
+            marker.setStyleSheet(f"color: {self.marker_color(status).name()};")
+            layout.addWidget(marker)
+            layout.addWidget(QLabel(copy))
+            layout.addSpacing(8)
+        layout.addStretch()
+        calendar_layout = self.layout()
+        if calendar_layout is not None:
+            calendar_layout.addWidget(legend)
 
     @staticmethod
     def _to_qdate(value: date) -> QDate:

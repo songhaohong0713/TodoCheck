@@ -36,6 +36,7 @@ class PetWindow(QWidget):
         self._frame_index = 0
         self._attention_visible = False
         self._startup_enabled = False
+        self._hide_available = True
         self._startup_action = None
         self._press_global: QPoint | None = None
         self._window_at_press: QPoint | None = None
@@ -85,6 +86,10 @@ class PetWindow(QWidget):
         self._startup_enabled = enabled
         if self._startup_action is not None:
             self._startup_action.setChecked(enabled)
+
+    def set_hide_available(self, available: bool) -> None:
+        """Control whether temporary hiding is safe to offer to the user."""
+        self._hide_available = available
 
     def advance_frame(self) -> None:
         if len(self._frames) > 1:
@@ -156,6 +161,7 @@ class PetWindow(QWidget):
         self._startup_action = launch_action
         menu.addAction("鏆傛椂闅愯棌").triggered.connect(self.hide_requested)
         menu.addAction("閫€鍑?TodoCheck").triggered.connect(self.exit_requested)
+        menu.actions()[-2].setVisible(self._hide_available)
         return menu
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802 - Qt API

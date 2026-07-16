@@ -52,7 +52,10 @@ class AppController(QObject):
         self._today_provider = today_provider or date.today
         self._now_provider = now_provider or datetime.now
         pack = PetAssetLoader(RESOURCE_ROOT / "pets").load(self.settings.pet_id)
+        self._pet_pack_warning = pack.warning
+        self._tray_available = QSystemTrayIcon.isSystemTrayAvailable()
         self.pet = PetWindow(pack, reduce_motion=self.settings.reduce_motion)
+        self.pet.set_hide_available(self._tray_available)
         self.panel = TodoPanel(self.database, today_provider=self._today_provider)
         self.tray = QSystemTrayIcon(QIcon(str(RESOURCE_ROOT / "chick.ico")), self)
         self.tray.setToolTip("TodoCheck")
@@ -74,8 +77,15 @@ class AppController(QObject):
         self.pet.hide_requested.connect(self.hide_pet)
         self.pet.exit_requested.connect(self.shutdown)
         self.panel.dismiss_requested.connect(self.panel.hide)
+        self.panel.window_deactivated.connect(
+            lambda: QTimer.singleShot(0, self._dismiss_deactivated_panel)
+        )
         self.panel.tasks_changed.connect(self._tasks_changed)
         self.panel.completion_changed.connect(self._completion_changed)
+        self.app.screenAdded.connect(self._screen_added)
+        self.app.screenRemoved.connect(self._screen_removed)
+        for screen in self.app.screens():
+            screen.availableGeometryChanged.connect(self._screen_geometry_changed)
 
     def _build_tray_menu(self) -> None:
         menu = QMenu()
@@ -124,11 +134,18 @@ class AppController(QObject):
                 f"损坏的数据库已备份到：{self.database.recovery_backup}",
                 QSystemTrayIcon.MessageIcon.Warning,
             )
+        if self._pet_pack_warning:
+            self.tray.showMessage(
+                "TodoCheck pet resources degraded",
+                self._pet_pack_warning,
+                QSystemTrayIcon.MessageIcon.Warning,
+            )
 
     def toggle_panel(self) -> None:
         if self.panel.isVisible():
             self.panel.hide()
             return
+        self.panel.show_today()
         self._position_panel()
         self.panel.show()
         self.panel.raise_()
@@ -141,6 +158,8 @@ class AppController(QObject):
             self.toggle_panel()
 
     def hide_pet(self) -> None:
+        if not self._tray_available:
+            return
         self.panel.hide()
         self.pet.hide()
 
@@ -150,7 +169,7 @@ class AppController(QObject):
             self.pet.raise_()
 
     def refresh_for_new_day(self) -> None:
-        self.panel.show_today()
+        self.panel.refresh_for_new_day()
         self._update_pet_attention()
         self._schedule_midnight_refresh()
 
@@ -178,6 +197,16 @@ class AppController(QObject):
                 self.panel.request_outside_dismissal()
         return super().eventFilter(watched, event)
 
+    def _dismiss_deactivated_panel(self) -> None:
+        if not self.panel.isVisible():
+            return
+        active = self.app.activeWindow()
+        if active is self.pet or (
+            isinstance(active, QWidget) and self.pet.isAncestorOf(active)
+        ):
+            return
+        self.panel.request_outside_dismissal()
+
     def _position_panel(self) -> None:
         screen = self.app.screenAt(self.pet.frameGeometry().center()) or self.app.primaryScreen()
         if screen is None:
@@ -190,6 +219,25 @@ class AppController(QObject):
     def _save_pet_position(self, position: QPoint) -> None:
         screens = [screen.availableGeometry() for screen in self.app.screens()]
         position = clamp_to_available_geometry(position, self.pet.size(), screens)
+        if self.pet.pos() != position:
+            self.pet.move(position)
+        self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
+        self.settings_store.save(self.settings)
+        if self.panel.isVisible():
+            self._position_panel()
+
+    def _screen_added(self, screen) -> None:
+        screen.availableGeometryChanged.connect(self._screen_geometry_changed)
+        self._screen_geometry_changed()
+
+    def _screen_removed(self, screen) -> None:
+        del screen
+        self._screen_geometry_changed()
+
+    def _screen_geometry_changed(self, *args) -> None:
+        del args
+        screens = [screen.availableGeometry() for screen in self.app.screens()]
+        position = clamp_to_available_geometry(self.pet.pos(), self.pet.size(), screens)
         if self.pet.pos() != position:
             self.pet.move(position)
         self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
