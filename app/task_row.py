@@ -1,9 +1,26 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
+from PySide6.QtCore import QEvent, QTimer, Qt, Signal
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QWidget,
+)
 
 from app.models import Todo
+
+
+class ClickableLabel(QLabel):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
 
 class TaskRow(QWidget):
@@ -15,64 +32,169 @@ class TaskRow(QWidget):
         super().__init__(parent)
         self.todo_id = todo.id
         self.is_read_only = read_only
+        self._editing = False
+        self._saved_title = todo.title
+        self._hovered = False
         self.setObjectName("taskRow")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(7, 5, 5, 5)
+        layout.setContentsMargins(7, 4, 5, 4)
         layout.setSpacing(6)
+
         self.checkbox = QCheckBox()
+        self.checkbox.setObjectName("taskCheckbox")
+        self.checkbox.setFixedSize(16, 16)
         self.checkbox.setChecked(todo.completed)
         self.checkbox.setEnabled(not read_only)
         layout.addWidget(self.checkbox)
+
+        self.title_label = ClickableLabel(todo.title)
+        self.title_label.setObjectName("taskTitle")
+        self.title_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        layout.addWidget(self.title_label, 1)
+
         self.title_edit = QLineEdit(todo.title)
+        self.title_edit.setObjectName("taskTitleEditor")
         self.title_edit.setFrame(False)
-        self.title_edit.setReadOnly(read_only)
+        self.title_edit.hide()
         layout.addWidget(self.title_edit, 1)
-        self.delete_button = QPushButton("删除")
-        self.delete_button.setObjectName("deleteButton")
-        self.delete_button.setFixedWidth(42)
-        self.delete_button.setVisible(not read_only)
+
+        self.edit_button = self._action_button("E", "editButton", "Edit task")
+        self.delete_button = self._action_button("X", "deleteButton", "Delete task")
+        layout.addWidget(self.edit_button)
         layout.addWidget(self.delete_button)
 
+        for child in (self.checkbox, self.title_label, self.title_edit, self.edit_button, self.delete_button):
+            child.installEventFilter(self)
+
         self.checkbox.toggled.connect(self._completion_toggled)
-        self.title_edit.editingFinished.connect(self._title_finished)
+        self.title_label.clicked.connect(self.begin_edit)
+        self.title_edit.returnPressed.connect(self.save_edit)
+        self.title_edit.editingFinished.connect(self._editing_finished)
+        self.edit_button.clicked.connect(self.begin_edit)
         self.delete_button.clicked.connect(self.request_delete)
         self._set_completed_style(todo.completed)
+        self._update_action_visibility()
+
+    def _action_button(self, text: str, name: str, accessible_name: str) -> QPushButton:
+        button = QPushButton(text)
+        button.setObjectName(name)
+        button.setAccessibleName(accessible_name)
+        button.setFixedSize(22, 22)
+        return button
 
     @property
     def title(self) -> str:
-        return self.title_edit.text()
+        return self._saved_title
+
+    def begin_edit(self) -> None:
+        if self.is_read_only or self._editing:
+            return
+        self._editing = True
+        self.title_edit.setText(self._saved_title)
+        self.title_label.hide()
+        self.title_edit.show()
+        self._update_action_visibility()
+        self.title_edit.setFocus()
+        self.title_edit.selectAll()
+
+    def cancel_edit(self) -> None:
+        if not self._editing:
+            return
+        self.title_edit.setText(self._saved_title)
+        self._finish_edit_display()
+
+    def save_edit(self) -> None:
+        if not self._editing:
+            return
+        title = self.title_edit.text().strip()
+        if not title:
+            self.cancel_edit()
+            return
+        changed = title != self._saved_title
+        self._saved_title = title
+        self.title_label.setText(title)
+        self.title_edit.setText(title)
+        self._finish_edit_display()
+        if changed:
+            self.title_changed.emit(self.todo_id, title)
+
+    def _finish_edit_display(self) -> None:
+        self._editing = False
+        self.title_edit.hide()
+        self.title_label.show()
+        self._update_action_visibility()
 
     def set_completed(self, completed: bool) -> None:
         self.checkbox.setChecked(completed)
 
     def set_title(self, title: str) -> None:
+        title = title.strip()
+        if not title:
+            return
+        changed = title != self._saved_title
+        self._saved_title = title
+        self.title_label.setText(title)
         self.title_edit.setText(title)
-        self._title_finished()
+        if changed and not self.is_read_only:
+            self.title_changed.emit(self.todo_id, title)
 
     def request_delete(self) -> None:
         if not self.is_read_only:
             self.delete_requested.emit(self.todo_id)
+
+    def enterEvent(self, event) -> None:
+        self._hovered = True
+        self._update_action_visibility()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hovered = False
+        self._update_action_visibility()
+        super().leaveEvent(event)
+
+    def focusInEvent(self, event) -> None:
+        self._update_action_visibility()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event) -> None:
+        super().focusOutEvent(event)
+        QTimer.singleShot(0, self._update_action_visibility)
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.title_edit and event.type() == QEvent.Type.KeyPress:
+            if event.key() == Qt.Key.Key_Escape:
+                self.cancel_edit()
+                self.setFocus()
+                return True
+        if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            QTimer.singleShot(0, self._update_action_visibility)
+        return super().eventFilter(watched, event)
+
+    def _editing_finished(self) -> None:
+        if self._editing:
+            self.save_edit()
+
+    def _update_action_visibility(self) -> None:
+        visible = not self.is_read_only and (
+            self._editing
+            or self._hovered
+            or self.hasFocus()
+            or self.isAncestorOf(QApplication.focusWidget())
+        )
+        self.edit_button.setVisible(visible)
+        self.delete_button.setVisible(visible)
 
     def _completion_toggled(self, completed: bool) -> None:
         self._set_completed_style(completed)
         if not self.is_read_only:
             self.completion_changed.emit(self.todo_id, completed)
 
-    def _title_finished(self) -> None:
-        title = self.title_edit.text().strip()
-        if self.is_read_only:
-            return
-        if not title:
-            self.title_edit.undo()
-            return
-        self.title_edit.setText(title)
-        self.title_changed.emit(self.todo_id, title)
-
     def _set_completed_style(self, completed: bool) -> None:
         self.setProperty("completed", completed)
-        font = self.title_edit.font()
+        font = self.title_label.font()
         font.setStrikeOut(completed)
-        self.title_edit.setFont(font)
+        self.title_label.setFont(font)
         self.style().unpolish(self)
         self.style().polish(self)

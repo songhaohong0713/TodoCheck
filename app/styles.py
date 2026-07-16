@@ -57,11 +57,18 @@ def panel_stylesheet(font_family: str) -> str:
         QPushButton:hover {{ background: #efba63; }}
         QPushButton:pressed {{ background: #c8873a; }}
         QPushButton#addButton {{ background: #729d42; color: #fff7d0; border-color: #3e6129; }}
-        QWidget#taskRow {{ background: #ffdc8a; border: 2px solid #9b5127; }}
-        QWidget#taskRow[completed="true"] {{ background: #d8c38a; color: #796446; }}
-        QCheckBox::indicator {{ width: 16px; height: 16px; border: 2px solid #77401f; background: #fff5c9; }}
-        QCheckBox::indicator:checked {{ background: #709b40; border-color: #3d6128; }}
-        QPushButton#deleteButton {{ background: transparent; color: #9b392b; border: 0; padding: 2px; }}
+        QWidget#taskRow {{ background: {TASK_PAPER}; border: 2px solid {OUTLINE}; }}
+        QWidget#taskRow:focus {{ border-color: {PRIMARY}; }}
+        QWidget#taskRow[completed="true"] {{ background: {TASK_PAPER}; color: #765F3A; }}
+        QLabel#taskTitle {{ background: transparent; }}
+        QWidget#taskRow[completed="true"] QLabel#taskTitle {{ color: #765F3A; }}
+        QLineEdit#taskTitleEditor {{ background: {EDITOR_PAPER}; border: 2px solid {OUTLINE}; padding: 2px 4px; }}
+        QLineEdit#taskTitleEditor:focus {{ border-color: {PRIMARY}; }}
+        QCheckBox#taskCheckbox::indicator {{ width: 12px; height: 12px; border: 2px solid {OUTLINE}; background: {EDITOR_PAPER}; }}
+        QCheckBox#taskCheckbox::indicator:checked {{ background: #709B40; border-color: #3D6128; }}
+        QPushButton#editButton, QPushButton#deleteButton {{ background: {EDITOR_PAPER}; color: {OUTLINE}; border: 2px solid {OUTLINE}; padding: 0; }}
+        QPushButton#editButton:hover, QPushButton#deleteButton:hover,
+        QPushButton#editButton:focus, QPushButton#deleteButton:focus {{ background: {PRIMARY}; }}
         QWidget#undoBar {{ background: #57311e; color: #fff2c1; }}
         QWidget#undoBar QLabel {{ color: #fff2c1; }}
         QWidget#undoBar QPushButton {{ color: #fff2c1; background: #8b552e; border-color: #d99a45; }}
