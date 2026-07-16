@@ -15,6 +15,7 @@ class PetWindow(QWidget):
     activated = Signal()
     position_changed = Signal(QPoint)
     show_today_requested = Signal()
+    startup_changed = Signal(bool)
     hide_requested = Signal()
     exit_requested = Signal()
 
@@ -34,6 +35,7 @@ class PetWindow(QWidget):
         self._frames: tuple[QPixmap, ...] = ()
         self._frame_index = 0
         self._attention_visible = False
+        self._startup_enabled = False
         self._press_global: QPoint | None = None
         self._window_at_press: QPoint | None = None
         self._dragged = False
@@ -76,6 +78,10 @@ class PetWindow(QWidget):
         if self._attention_visible != visible:
             self._attention_visible = visible
             self.update()
+
+    def set_startup_enabled(self, enabled: bool) -> None:
+        """Set the state used by newly opened pet context menus."""
+        self._startup_enabled = enabled
 
     def advance_frame(self) -> None:
         if len(self._frames) > 1:
@@ -142,10 +148,11 @@ class PetWindow(QWidget):
         menu.addAction("浠婃棩浠诲姟").triggered.connect(self.show_today_requested)
         launch_action = menu.addAction("寮€鏈哄惎鍔╜")
         launch_action.setCheckable(True)
+        launch_action.setChecked(self._startup_enabled)
+        launch_action.triggered.connect(self.startup_changed)
         menu.addAction("鏆傛椂闅愯棌").triggered.connect(self.hide_requested)
         menu.addAction("閫€鍑?TodoCheck").triggered.connect(self.exit_requested)
         return menu
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802 - Qt API
         self.create_context_menu().exec(event.globalPos())
-

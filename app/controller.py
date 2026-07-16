@@ -70,6 +70,7 @@ class AppController(QObject):
         self.pet.activated.connect(self.toggle_panel)
         self.pet.position_changed.connect(self._save_pet_position)
         self.pet.show_today_requested.connect(self.show_today)
+        self.pet.startup_changed.connect(self._set_startup_enabled)
         self.pet.hide_requested.connect(self.hide_pet)
         self.pet.exit_requested.connect(self.shutdown)
         self.panel.dismiss_requested.connect(self.panel.hide)
@@ -92,6 +93,7 @@ class AppController(QObject):
         except OSError:
             startup_enabled = self.settings.launch_at_startup
         self.startup_action.setChecked(startup_enabled)
+        self.pet.set_startup_enabled(startup_enabled)
         self.startup_action.triggered.connect(self._set_startup_enabled)
         menu.addAction(self.startup_action)
         menu.addSeparator()
@@ -251,11 +253,14 @@ class AppController(QObject):
             self.startup_manager.set_enabled(enabled)
         except OSError:
             self.startup_action.setChecked(previous)
+            self.pet.set_startup_enabled(previous)
             self.tray.showMessage(
                 "TodoCheck",
                 "无法修改开机启动设置，请检查当前用户权限。",
                 QSystemTrayIcon.MessageIcon.Warning,
             )
             return
+        self.startup_action.setChecked(enabled)
+        self.pet.set_startup_enabled(enabled)
         self.settings = replace(self.settings, launch_at_startup=enabled)
         self.settings_store.save(self.settings)
