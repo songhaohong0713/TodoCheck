@@ -103,7 +103,7 @@ class TodoPanel(QWidget):
         list_layout.setSpacing(7)
         self.addStack = QStackedWidget(objectName="addStack")
         self.add_button = QPushButton("＋ 添加任务", objectName="addButton")
-        self.add_button.clicked.connect(self._begin_add)
+        self.add_button.clicked.connect(self.enter_add_mode)
         self.addStack.addWidget(self.add_button)
         self.addEditorPage = QWidget(objectName="addEditorPage")
         add_row = QHBoxLayout(self.addEditorPage)
@@ -118,7 +118,7 @@ class TodoPanel(QWidget):
         self.addConfirmButton.clicked.connect(self.add_task)
         self.addCancelButton = QPushButton("×", objectName="addCancelButton")
         self.addCancelButton.setAccessibleName("取消添加任务")
-        self.addCancelButton.clicked.connect(self._cancel_add)
+        self.addCancelButton.clicked.connect(self.exit_add_mode)
         add_row.addWidget(self.add_input, 1)
         add_row.addWidget(self.addConfirmButton)
         add_row.addWidget(self.addCancelButton)
@@ -218,7 +218,7 @@ class TodoPanel(QWidget):
         self._clear_rows()
         self.addStack.setVisible(is_today)
         if not is_today:
-            self._cancel_add()
+            self.exit_add_mode()
         self.heading.setText("今日任务" if is_today else selected_date.strftime("%Y-%m-%d"))
         for key, title, todos, read_only in sections:
             self._add_section(key, title, todos, read_only)
@@ -226,7 +226,7 @@ class TodoPanel(QWidget):
     def add_task(self) -> None:
         title = self.add_input.text().strip()
         if not title:
-            self._cancel_add()
+            self.exit_add_mode()
             return
         if self.selected_date != self._today_provider():
             return
@@ -240,13 +240,20 @@ class TodoPanel(QWidget):
         self.refresh()
         self.tasks_changed.emit()
 
-    def _begin_add(self) -> None:
+    def enter_add_mode(self) -> None:
         self.addStack.setCurrentWidget(self.addEditorPage)
         self.add_input.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
-    def _cancel_add(self) -> None:
+    def exit_add_mode(self) -> None:
         self.add_input.clear()
         self.addStack.setCurrentWidget(self.add_button)
+
+    # Compatibility aliases for integrations created before the public contract.
+    def _begin_add(self) -> None:
+        self.enter_add_mode()
+
+    def _cancel_add(self) -> None:
+        self.exit_add_mode()
 
     def eventFilter(self, watched, event: QEvent) -> bool:
         if (
@@ -254,7 +261,7 @@ class TodoPanel(QWidget):
             and event.type() == QEvent.Type.KeyPress
             and event.key() == Qt.Key.Key_Escape
         ):
-            self._cancel_add()
+            self.exit_add_mode()
             return True
         return super().eventFilter(watched, event)
 
@@ -295,6 +302,9 @@ class TodoPanel(QWidget):
         self.tasks_changed.emit()
 
     def _add_section(self, key: str, title: str, todos: tuple[Todo, ...] | list[Todo], read_only: bool) -> None:
+        if not todos:
+            self._section_rows[key] = []
+            return
         label = QLabel(title, objectName="sectionLabel")
         self.rows_layout.insertWidget(self.rows_layout.count() - 1, label)
         section_rows: list[TaskRow] = []

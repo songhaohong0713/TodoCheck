@@ -47,6 +47,7 @@ class TaskRow(QWidget):
         self.checkbox.setFixedSize(16, 16)
         self.checkbox.setChecked(todo.completed)
         self.checkbox.setEnabled(not read_only)
+        self._update_checkbox_accessibility(todo.completed)
         layout.addWidget(self.checkbox)
 
         self.title_label = ClickableLabel(todo.title)
@@ -60,10 +61,15 @@ class TaskRow(QWidget):
         self.title_edit.hide()
         layout.addWidget(self.title_edit, 1)
 
+        self.row_actions = QWidget(objectName="rowActions")
+        actions_layout = QHBoxLayout(self.row_actions)
+        actions_layout.setContentsMargins(0, 0, 0, 0)
+        actions_layout.setSpacing(2)
         self.edit_button = self._action_button("E", "editButton", "Edit task")
         self.delete_button = self._action_button("X", "deleteButton", "Delete task")
-        layout.addWidget(self.edit_button)
-        layout.addWidget(self.delete_button)
+        actions_layout.addWidget(self.edit_button)
+        actions_layout.addWidget(self.delete_button)
+        layout.addWidget(self.row_actions)
 
         for child in (self.checkbox, self.title_label, self.title_edit, self.edit_button, self.delete_button):
             child.installEventFilter(self)
@@ -87,6 +93,16 @@ class TaskRow(QWidget):
     @property
     def title(self) -> str:
         return self._saved_title
+
+    @property
+    def is_editing(self) -> bool:
+        return self._editing
+
+    def set_editing(self, editing: bool) -> None:
+        if editing:
+            self.begin_edit()
+        else:
+            self.cancel_edit()
 
     def begin_edit(self) -> None:
         if self.is_read_only or self._editing:
@@ -186,9 +202,15 @@ class TaskRow(QWidget):
         self.delete_button.setVisible(visible)
 
     def _completion_toggled(self, completed: bool) -> None:
+        self._update_checkbox_accessibility(completed)
         self._set_completed_style(completed)
         if not self.is_read_only:
             self.completion_changed.emit(self.todo_id, completed)
+
+    def _update_checkbox_accessibility(self, completed: bool) -> None:
+        state = "已完成" if completed else "未完成"
+        self.checkbox.setAccessibleName(f"任务复选框：{state}")
+        self.checkbox.setAccessibleDescription(f"当前任务状态为{state}")
 
     def _set_completed_style(self, completed: bool) -> None:
         self.setProperty("completed", completed)
