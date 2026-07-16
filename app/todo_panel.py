@@ -28,6 +28,8 @@ from app.task_service import TaskService
 
 class TodoPanel(QWidget):
     dismiss_requested = Signal()
+    tasks_changed = Signal()
+    completion_changed = Signal(int, bool)
     PANEL_WIDTH = 334
 
     def __init__(
@@ -163,6 +165,7 @@ class TodoPanel(QWidget):
         self.database.add(title, self._today_provider())
         self.add_input.clear()
         self.refresh()
+        self.tasks_changed.emit()
 
     def task_rows(self) -> list[TaskRow]:
         return list(self._rows)
@@ -191,6 +194,7 @@ class TodoPanel(QWidget):
         self.undo_timer.stop()
         self.undo_bar.hide()
         self.refresh()
+        self.tasks_changed.emit()
 
     def _add_section(self, key: str, title: str, todos: tuple[Todo, ...] | list[Todo], read_only: bool) -> None:
         label = QLabel(title, objectName="sectionLabel")
@@ -216,9 +220,12 @@ class TodoPanel(QWidget):
 
     def _set_completed(self, todo_id: int, completed: bool) -> None:
         self.database.set_completed(todo_id, completed)
+        self.completion_changed.emit(todo_id, completed)
+        self.tasks_changed.emit()
 
     def _set_title(self, todo_id: int, title: str) -> None:
         self.database.update_title(todo_id, title)
+        self.tasks_changed.emit()
 
     def _delete(self, todo_id: int) -> None:
         if self._deleted_id is not None:
@@ -230,6 +237,7 @@ class TodoPanel(QWidget):
         self.undo_bar.show()
         self.undo_timer.start()
         self.refresh()
+        self.tasks_changed.emit()
 
     def _expire_undo(self) -> None:
         now = self._now_provider()
@@ -242,3 +250,4 @@ class TodoPanel(QWidget):
         self._deleted_id = None
         self._undo_deadline = None
         self.undo_bar.hide()
+        self.tasks_changed.emit()

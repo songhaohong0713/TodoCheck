@@ -62,26 +62,29 @@ class AppController(QObject):
         self.celebrate_timer.setInterval(1200)
         self.celebrate_timer.timeout.connect(self._update_pet_attention)
         self._started = False
+        self._had_unfinished: bool | None = None
 
         self.pet.activated.connect(self.toggle_panel)
         self.pet.position_changed.connect(self._save_pet_position)
         self.pet.show_today_requested.connect(self.show_today)
-        self.pet.hide_requested.connect(self.panel.hide)
+        self.pet.hide_requested.connect(self.hide_pet)
         self.pet.exit_requested.connect(self.shutdown)
         self.panel.dismiss_requested.connect(self.panel.hide)
+        self.panel.tasks_changed.connect(self._tasks_changed)
+        self.panel.completion_changed.connect(self._completion_changed)
 
     def _build_tray_menu(self) -> None:
         menu = QMenu()
-        show_action = QAction("显示今日任务", menu)
-        show_action.triggered.connect(self.show_today)
-        menu.addAction(show_action)
-        hide_action = QAction("隐藏", menu)
-        hide_action.triggered.connect(self.panel.hide)
-        menu.addAction(hide_action)
+        self.today_action = QAction("显示今日任务", menu)
+        self.today_action.triggered.connect(self.show_today)
+        menu.addAction(self.today_action)
+        self.restore_action = QAction("恢复桌面宠物", menu)
+        self.restore_action.triggered.connect(self.restore_pet)
+        menu.addAction(self.restore_action)
         menu.addSeparator()
-        exit_action = QAction("退出 TodoCheck", menu)
-        exit_action.triggered.connect(self.shutdown)
-        menu.addAction(exit_action)
+        self.exit_action = QAction("退出 TodoCheck", menu)
+        self.exit_action.triggered.connect(self.shutdown)
+        menu.addAction(self.exit_action)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_activated)
 
@@ -97,7 +100,7 @@ class AppController(QObject):
         self.pet.show()
         self.tray.show()
         self.app.installEventFilter(self)
-        self._wire_task_rows()
+        self._had_unfinished = None
         self._update_pet_attention()
         self._schedule_midnight_refresh()
         if self.database.recovery_backup is not None:
@@ -117,14 +120,22 @@ class AppController(QObject):
         self.panel.activateWindow()
 
     def show_today(self) -> None:
+        self.restore_pet()
         self.panel.show_today()
-        self._wire_task_rows()
         if not self.panel.isVisible():
             self.toggle_panel()
 
+    def hide_pet(self) -> None:
+        self.panel.hide()
+        self.pet.hide()
+
+    def restore_pet(self) -> None:
+        if not self.pet.isVisible():
+            self.pet.show()
+            self.pet.raise_()
+
     def refresh_for_new_day(self) -> None:
         self.panel.show_today()
-        self._wire_task_rows()
         self._update_pet_attention()
         self._schedule_midnight_refresh()
 
@@ -155,29 +166,46 @@ class AppController(QObject):
         self.panel.setGeometry(target)
 
     def _save_pet_position(self, position: QPoint) -> None:
+        screens = [screen.availableGeometry() for screen in self.app.screens()]
+        position = clamp_to_available_geometry(position, self.pet.size(), screens)
+        if self.pet.pos() != position:
+            self.pet.move(position)
         self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
         self.settings_store.save(self.settings)
         if self.panel.isVisible():
             self._position_panel()
 
-    def _wire_task_rows(self) -> None:
-        for row in self.panel.task_rows():
-            if not row.property("controllerCompletionConnected"):
-                row.completion_changed.connect(self._task_completion_changed)
-                row.setProperty("controllerCompletionConnected", True)
+    def _tasks_changed(self) -> None:
+        unfinished = self._has_unfinished_tasks()
+        self._had_unfinished = unfinished
+        if unfinished and self.celebrate_timer.isActive():
+            self.celebrate_timer.stop()
+        self._apply_pet_attention(unfinished)
 
-    def _task_completion_changed(self, todo_id: int, completed: bool) -> None:
-        del todo_id
-        if completed:
+    def _completion_changed(self, todo_id: int, completed: bool) -> None:
+        del todo_id, completed
+        unfinished = self._has_unfinished_tasks()
+        celebrate = self._had_unfinished is True and not unfinished
+        self._had_unfinished = unfinished
+        if celebrate:
             self.pet.set_state("celebrate")
             self.celebrate_timer.start()
-        self._update_pet_attention()
+        elif unfinished and self.celebrate_timer.isActive():
+            self.celebrate_timer.stop()
+        self._apply_pet_attention(unfinished)
 
     def _update_pet_attention(self) -> None:
-        unfinished = any(
+        unfinished = self._has_unfinished_tasks()
+        self._had_unfinished = unfinished
+        self._apply_pet_attention(unfinished)
+
+    def _has_unfinished_tasks(self) -> bool:
+        return any(
             not todo.completed
             for todo in self.database.list_dashboard(self._today_provider())
         )
+
+    def _apply_pet_attention(self, unfinished: bool) -> None:
         self.pet.set_attention_visible(unfinished)
         if not self.celebrate_timer.isActive():
             self.pet.set_state("attention" if unfinished else "idle")
