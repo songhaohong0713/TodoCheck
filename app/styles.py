@@ -79,5 +79,19 @@ def panel_stylesheet(font_family: str) -> str:
         QWidget#undoBar {{ background: #57311e; color: #fff2c1; }}
         QWidget#undoBar QLabel {{ color: #fff2c1; }}
         QWidget#undoBar QPushButton {{ color: #fff2c1; background: #8b552e; border-color: #d99a45; }}
-        QCalendarWidget QWidget {{ background: {PAPER}; alternate-background-color: #f4d888; }}
+        QCalendarWidget#calendarPage {{ background: {PAPER}; border: 0; }}
+        QCalendarWidget#calendarPage QWidget#calendarNavigation {{ background: {PAPER}; border: 0; }}
+        QCalendarWidget#calendarPage QToolButton {{ background: {PRIMARY}; color: {OUTLINE}; border: 2px solid {OUTLINE}; border-radius: 0; padding: 2px 5px; }}
+        QCalendarWidget#calendarPage QToolButton:disabled {{ background: {PAPER}; color: #9A7747; border-color: #9A7747; }}
+        QCalendarWidget#calendarPage QMenu {{ background: {PAPER}; color: {OUTLINE}; border: 2px solid {OUTLINE}; }}
+        QCalendarWidget#calendarPage QSpinBox {{ background: {EDITOR_PAPER}; color: {OUTLINE}; border: 2px solid {OUTLINE}; border-radius: 0; selection-background-color: {PRIMARY}; }}
+        QCalendarWidget#calendarPage QTableView#calendarTable,
+        QCalendarWidget#calendarPage QWidget#calendarViewport {{ background: {TASK_PAPER}; alternate-background-color: {TASK_PAPER}; border: 0; gridline-color: {OUTLINE}; }}
+        QCalendarWidget#calendarPage QTableView#calendarTable::item {{ background: {TASK_PAPER}; color: {OUTLINE}; border: 0; }}
+        QCalendarWidget#calendarPage QTableView#calendarTable::item:disabled {{ background: {TASK_PAPER}; color: #9A7747; }}
+        QCalendarWidget#calendarPage QTableView#calendarTable::item:selected {{ background: {PRIMARY}; color: {OUTLINE}; }}
+        QCalendarWidget#calendarPage QHeaderView#calendarHeader,
+        QCalendarWidget#calendarPage QHeaderView#calendarHeader::section {{ background: {PAPER}; color: {OUTLINE}; border: 0; border-bottom: 2px solid {OUTLINE}; }}
+        QWidget#calendarLegend {{ background: {PAPER}; border: 0; }}
+        QWidget#calendarLegend QLabel {{ background: {PAPER}; }}
     """

@@ -7,8 +7,10 @@ from PySide6.QtCore import QDate, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCalendarWidget,
+    QHeaderView,
     QHBoxLayout,
     QLabel,
+    QTableView,
     QToolButton,
     QWidget,
 )
@@ -32,12 +34,14 @@ class CalendarView(QCalendarWidget):
         today_provider: Callable[[], date] | None = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("calendarPage")
         self._today_provider = today_provider or date.today
         self._today = self._today_provider()
         self._month_statuses: dict[date, DayStatus] = {}
         self.setMaximumDate(self._to_qdate(self._today))
         self.clicked.connect(self._emit_date_selected)
         self.currentPageChanged.connect(self._update_next_month_navigation)
+        self._name_visual_surfaces()
         self._build_legend()
         self._update_next_month_navigation(self.yearShown(), self.monthShown())
 
@@ -123,6 +127,19 @@ class CalendarView(QCalendarWidget):
         calendar_layout = self.layout()
         if calendar_layout is not None:
             calendar_layout.addWidget(legend)
+
+    def _name_visual_surfaces(self) -> None:
+        navigation = self.findChild(QWidget, "qt_calendar_navigationbar")
+        if navigation is not None:
+            navigation.setObjectName("calendarNavigation")
+
+        table = self.findChild(QTableView, "qt_calendar_calendarview")
+        if table is not None:
+            table.setObjectName("calendarTable")
+            table.viewport().setObjectName("calendarViewport")
+            header = table.horizontalHeader()
+            if isinstance(header, QHeaderView):
+                header.setObjectName("calendarHeader")
 
     @staticmethod
     def _to_qdate(value: date) -> QDate:
