@@ -36,6 +36,7 @@ class PetWindow(QWidget):
         self._frame_index = 0
         self._attention_visible = False
         self._startup_enabled = False
+        self._startup_action = None
         self._press_global: QPoint | None = None
         self._window_at_press: QPoint | None = None
         self._dragged = False
@@ -82,6 +83,8 @@ class PetWindow(QWidget):
     def set_startup_enabled(self, enabled: bool) -> None:
         """Set the state used by newly opened pet context menus."""
         self._startup_enabled = enabled
+        if self._startup_action is not None:
+            self._startup_action.setChecked(enabled)
 
     def advance_frame(self) -> None:
         if len(self._frames) > 1:
@@ -146,10 +149,11 @@ class PetWindow(QWidget):
     def create_context_menu(self) -> QMenu:
         menu = QMenu(self)
         menu.addAction("浠婃棩浠诲姟").triggered.connect(self.show_today_requested)
-        launch_action = menu.addAction("寮€鏈哄惎鍔╜")
+        launch_action = menu.addAction("开机启动")
         launch_action.setCheckable(True)
         launch_action.setChecked(self._startup_enabled)
         launch_action.triggered.connect(self.startup_changed)
+        self._startup_action = launch_action
         menu.addAction("鏆傛椂闅愯棌").triggered.connect(self.hide_requested)
         menu.addAction("閫€鍑?TodoCheck").triggered.connect(self.exit_requested)
         return menu
