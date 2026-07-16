@@ -4,7 +4,7 @@ from datetime import date
 from typing import Callable, Mapping
 
 from PySide6.QtCore import QDate, QRect, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QCalendarWidget,
     QHeaderView,
@@ -26,6 +26,8 @@ class CalendarView(QCalendarWidget):
     INCOMPLETE_COLOR = QColor("#c33b32")
     COMPLETE_COLOR = QColor("#4f8f3a")
     TODAY_OUTLINE_COLOR = QColor("#7b4a2b")
+    TASK_PAPER_COLOR = QColor("#FFE39A")
+    MUTED_COLOR = QColor("#9A7747")
 
     def __init__(
         self,
@@ -35,6 +37,15 @@ class CalendarView(QCalendarWidget):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("calendarPage")
+        palette = self.palette()
+        palette.setColor(QPalette.ColorRole.Base, self.TASK_PAPER_COLOR)
+        palette.setColor(QPalette.ColorRole.AlternateBase, self.TASK_PAPER_COLOR)
+        palette.setColor(
+            QPalette.ColorGroup.Disabled,
+            QPalette.ColorRole.Text,
+            self.MUTED_COLOR,
+        )
+        self.setPalette(palette)
         self._today_provider = today_provider or date.today
         self._today = self._today_provider()
         self._month_statuses: dict[date, DayStatus] = {}
