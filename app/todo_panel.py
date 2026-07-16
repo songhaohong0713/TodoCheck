@@ -1,0 +1,220 @@
+from __future__ import annotations
+
+from datetime import date
+from typing import Callable
+
+from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.calendar_view import CalendarView
+from app.database import TodoDatabase
+from app.models import Todo
+from app.styles import load_fonts, panel_stylesheet, pixel_font
+from app.task_row import TaskRow
+from app.task_service import TaskService
+
+
+class TodoPanel(QWidget):
+    dismiss_requested = Signal()
+    PANEL_WIDTH = 334
+
+    def __init__(
+        self,
+        database: TodoDatabase,
+        task_service: TaskService | None = None,
+        *,
+        today_provider: Callable[[], date] | None = None,
+        parent=None,
+    ) -> None:
+        super().__init__(parent, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
+        self.database = database
+        self.task_service = task_service or TaskService()
+        self._today_provider = today_provider or date.today
+        self._today = self._today_provider()
+        self.selected_date = self._today
+        self._rows: list[TaskRow] = []
+        self._section_rows: dict[str, list[TaskRow]] = {}
+        self._deleted_id: int | None = None
+        self.setFixedWidth(self.PANEL_WIDTH)
+        self.setObjectName("outerFrame")
+        self.setStyleSheet(panel_stylesheet(load_fonts()))
+        self._build_ui()
+        self.refresh()
+
+    def _build_ui(self) -> None:
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(6, 6, 6, 6)
+        paper = QWidget(objectName="paper")
+        outer.addWidget(paper)
+        layout = QVBoxLayout(paper)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
+
+        header = QHBoxLayout()
+        self.heading = QLabel("今日任务", objectName="heading")
+        self.heading.setFont(pixel_font(load_fonts(), 24, bold=True))
+        header.addWidget(self.heading)
+        header.addStretch()
+        self.calendar_button = QPushButton("日历")
+        self.calendar_button.clicked.connect(self.show_calendar)
+        header.addWidget(self.calendar_button)
+        layout.addLayout(header)
+
+        self.stack = QStackedWidget()
+        layout.addWidget(self.stack, 1)
+        self.list_content = QWidget()
+        list_layout = QVBoxLayout(self.list_content)
+        list_layout.setContentsMargins(0, 0, 0, 0)
+        list_layout.setSpacing(7)
+        add_row = QHBoxLayout()
+        self.add_input = QLineEdit()
+        self.add_input.setPlaceholderText("输入任务…")
+        self.add_input.returnPressed.connect(self.add_task)
+        self.add_button = QPushButton("添加", objectName="addButton")
+        self.add_button.clicked.connect(self.add_task)
+        add_row.addWidget(self.add_input, 1)
+        add_row.addWidget(self.add_button)
+        list_layout.addLayout(add_row)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.rows_host = QWidget()
+        self.rows_layout = QVBoxLayout(self.rows_host)
+        self.rows_layout.setContentsMargins(0, 0, 0, 0)
+        self.rows_layout.setSpacing(6)
+        self.rows_layout.addStretch()
+        self.scroll.setWidget(self.rows_host)
+        list_layout.addWidget(self.scroll, 1)
+        self.stack.addWidget(self.list_content)
+
+        self.calendar = CalendarView(today_provider=self._today_provider)
+        self.calendar.date_selected.connect(self.show_date)
+        self.stack.addWidget(self.calendar)
+
+        self.undo_bar = QWidget(objectName="undoBar")
+        undo_layout = QHBoxLayout(self.undo_bar)
+        undo_layout.setContentsMargins(8, 4, 5, 4)
+        undo_layout.addWidget(QLabel("任务已删除"))
+        undo_layout.addStretch()
+        undo_button = QPushButton("撤销")
+        undo_button.clicked.connect(self.undo_delete)
+        undo_layout.addWidget(undo_button)
+        self.undo_bar.hide()
+        layout.addWidget(self.undo_bar)
+        self.undo_timer = QTimer(self)
+        self.undo_timer.setSingleShot(True)
+        self.undo_timer.setInterval(5000)
+        self.undo_timer.timeout.connect(self._expire_undo)
+        self.resize(self.PANEL_WIDTH, 520)
+
+    def show_today(self) -> None:
+        self.selected_date = self._today_provider()
+        self.stack.setCurrentWidget(self.list_content)
+        self.refresh()
+
+    def show_date(self, selected: date) -> None:
+        if selected > self._today_provider():
+            return
+        self.selected_date = selected
+        self.stack.setCurrentWidget(self.list_content)
+        self.refresh()
+
+    def show_calendar(self) -> None:
+        self.stack.setCurrentWidget(self.calendar)
+
+    def refresh(self) -> None:
+        current_today = self._today_provider()
+        if self.selected_date == self._today and current_today != self._today:
+            self.selected_date = current_today
+        self._today = current_today
+        self._clear_rows()
+        today = current_today
+        is_today = self.selected_date == today
+        self.add_input.setVisible(is_today)
+        self.add_button.setVisible(is_today)
+        self.heading.setText("今日任务" if is_today else self.selected_date.strftime("%Y-%m-%d"))
+        if is_today:
+            groups = self.task_service.group_dashboard(self.database.list_dashboard(today), today)
+            self._add_section("historical_unfinished", "历史未完成", groups.historical_unfinished, False)
+            self._add_section("today_created", "今日创建", groups.today_created, False)
+        else:
+            self._add_section("selected_date", "当日任务", self.database.list_for_date(self.selected_date), True)
+
+    def add_task(self) -> None:
+        title = self.add_input.text().strip()
+        if not title or self.selected_date != self._today_provider():
+            return
+        self.database.add(title, self._today_provider())
+        self.add_input.clear()
+        self.refresh()
+
+    def task_rows(self) -> list[TaskRow]:
+        return list(self._rows)
+
+    def visible_titles(self, section: str) -> list[str]:
+        return [row.title for row in self._section_rows.get(section, [])]
+
+    def undo_delete(self) -> None:
+        if self._deleted_id is None:
+            return
+        self.database.restore(self._deleted_id)
+        self._deleted_id = None
+        self.undo_timer.stop()
+        self.undo_bar.hide()
+        self.refresh()
+
+    def _add_section(self, key: str, title: str, todos: tuple[Todo, ...] | list[Todo], read_only: bool) -> None:
+        label = QLabel(title, objectName="sectionLabel")
+        self.rows_layout.insertWidget(self.rows_layout.count() - 1, label)
+        section_rows: list[TaskRow] = []
+        for todo in todos:
+            row = TaskRow(todo, read_only=read_only)
+            row.completion_changed.connect(self._set_completed)
+            row.title_changed.connect(self._set_title)
+            row.delete_requested.connect(self._delete)
+            self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
+            self._rows.append(row)
+            section_rows.append(row)
+        self._section_rows[key] = section_rows
+
+    def _clear_rows(self) -> None:
+        while self.rows_layout.count() > 1:
+            item = self.rows_layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self._rows.clear()
+        self._section_rows.clear()
+
+    def _set_completed(self, todo_id: int, completed: bool) -> None:
+        self.database.set_completed(todo_id, completed)
+
+    def _set_title(self, todo_id: int, title: str) -> None:
+        self.database.update_title(todo_id, title)
+
+    def _delete(self, todo_id: int) -> None:
+        self.database.soft_delete(todo_id)
+        self._deleted_id = todo_id
+        self.undo_bar.show()
+        self.undo_timer.start()
+        self.refresh()
+
+    def _expire_undo(self) -> None:
+        self.database.purge_expired_deletions(date_time_now())
+        self._deleted_id = None
+        self.undo_bar.hide()
+
+
+def date_time_now():
+    from datetime import datetime
+
+    return datetime.now()

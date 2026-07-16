@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtGui import QFont, QFontDatabase
+
+
+FONT_DIRECTORY = Path(__file__).resolve().parent / "resources" / "fonts"
+ARK_PIXEL_FONT = FONT_DIRECTORY / "ark-pixel-12px-proportional-zh_cn.ttf"
+FALLBACK_FONT = "Microsoft YaHei"
+
+
+def load_fonts() -> str:
+    """Load the bundled pixel font, falling back to a common Chinese UI font."""
+    if ARK_PIXEL_FONT.is_file():
+        font_id = QFontDatabase.addApplicationFont(str(ARK_PIXEL_FONT))
+        if font_id >= 0:
+            families = QFontDatabase.applicationFontFamilies(font_id)
+            if families:
+                return families[0]
+    return FALLBACK_FONT
+
+
+def pixel_font(family: str, size: int = 12, *, bold: bool = False) -> QFont:
+    font = QFont(family, size)
+    font.setWeight(QFont.Weight.Bold if bold else QFont.Weight.Normal)
+    font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
+    return font
+
+
+def panel_stylesheet(font_family: str) -> str:
+    return f"""
+        QWidget {{ color: #4b2b1c; font-family: \"{font_family}\"; font-size: 12px; }}
+        QWidget#outerFrame {{ background: #75411f; border: 4px solid #4b2817; }}
+        QWidget#paper {{ background: #fff0b8; border: 3px solid #c17a37; }}
+        QLabel#heading {{ color: #622d19; font-size: 24px; font-weight: bold; }}
+        QLabel#sectionLabel {{ color: #8a4c29; font-weight: bold; padding-top: 4px; }}
+        QLineEdit {{ background: #fff8d7; border: 2px solid #8e512d; padding: 6px; }}
+        QLineEdit:focus {{ border-color: #ce7b32; }}
+        QPushButton {{ background: #e0a34d; border: 2px solid #70401f; padding: 5px 8px; }}
+        QPushButton:hover {{ background: #efba63; }}
+        QPushButton:pressed {{ background: #c8873a; }}
+        QPushButton#addButton {{ background: #729d42; color: #fff7d0; border-color: #3e6129; }}
+        QWidget#taskRow {{ background: #ffdc8a; border: 2px solid #9b5127; }}
+        QWidget#taskRow[completed="true"] {{ background: #d8c38a; color: #796446; }}
+        QCheckBox::indicator {{ width: 16px; height: 16px; border: 2px solid #77401f; background: #fff5c9; }}
+        QCheckBox::indicator:checked {{ background: #709b40; border-color: #3d6128; }}
+        QPushButton#deleteButton {{ background: transparent; color: #9b392b; border: 0; padding: 2px; }}
+        QWidget#undoBar {{ background: #57311e; color: #fff2c1; }}
+        QWidget#undoBar QLabel {{ color: #fff2c1; }}
+        QWidget#undoBar QPushButton {{ color: #fff2c1; background: #8b552e; border-color: #d99a45; }}
+        QCalendarWidget QWidget {{ background: #fff0b8; alternate-background-color: #f4d888; }}
+    """
