@@ -10,7 +10,7 @@ from typing import Callable
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QTimer
 from PySide6.QtGui import QAction, QCursor, QIcon
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from app.database import TodoDatabase
 from app.geometry import place_panel
@@ -150,7 +150,14 @@ class AppController(QObject):
         self.app.quit()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        if event.type() == QEvent.Type.MouseButtonPress and self.panel.isVisible():
+        event_from_pet = watched is self.pet or (
+            isinstance(watched, QWidget) and self.pet.isAncestorOf(watched)
+        )
+        if (
+            event.type() == QEvent.Type.MouseButtonPress
+            and self.panel.isVisible()
+            and not event_from_pet
+        ):
             global_pos = getattr(event, "globalPosition", lambda: QCursor.pos())().toPoint()
             if not self.panel.frameGeometry().contains(global_pos):
                 self.panel.request_outside_dismissal()
