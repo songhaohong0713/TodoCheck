@@ -1,0 +1,13 @@
+{
+  "pet_id": "chicken_default",
+  "display_name": "默认小鸡",
+  "version": 1,
+  "canvas": [96, 96],
+  "baseline": 88,
+  "display_size": 96,
+  "states": {
+    "idle": ["idle.png"],
+    "attention": ["attention.png"],
+    "celebrate": ["celebrate.png"]
+  }
+}
