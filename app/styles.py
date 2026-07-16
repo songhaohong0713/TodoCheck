@@ -49,14 +49,21 @@ def panel_stylesheet(font_family: str) -> str:
         QScrollArea#taskScroll {{ background: {PAPER}; border: 0; }}
         QWidget#taskViewport {{ background: {PAPER}; }}
         QWidget#rowsHost {{ background: {PAPER}; }}
-        QLabel#heading {{ color: #622d19; font-size: 24px; font-weight: bold; }}
+        QLabel#heading {{ color: #622d19; font-size: 20px; font-weight: bold; }}
+        QFrame#headerDivider {{ background: {OUTLINE}; border: 0; min-height: 3px; max-height: 3px; }}
         QLabel#sectionLabel {{ color: #8a4c29; font-weight: bold; padding-top: 4px; }}
         QLineEdit {{ background: #fff8d7; border: 2px solid #8e512d; padding: 6px; }}
         QLineEdit:focus {{ border-color: #ce7b32; }}
         QPushButton {{ background: #e0a34d; border: 2px solid #70401f; padding: 5px 8px; }}
         QPushButton:hover {{ background: #efba63; }}
         QPushButton:pressed {{ background: #c8873a; }}
-        QPushButton#addButton {{ background: #729d42; color: #fff7d0; border-color: #3e6129; }}
+        QPushButton#calendarButton {{ min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; padding: 0; }}
+        QStackedWidget#addStack {{ background: {PAPER}; border: 0; }}
+        QPushButton#addButton {{ background: {PRIMARY}; color: {OUTLINE}; border-color: {OUTLINE}; text-align: center; }}
+        QWidget#addEditorPage {{ background: {EDITOR_PAPER}; border: 2px solid {OUTLINE}; }}
+        QLineEdit#addEditor {{ background: {EDITOR_PAPER}; border: 0; padding: 4px; }}
+        QLineEdit#addEditor:focus {{ border: 2px solid {PRIMARY}; }}
+        QPushButton#addConfirmButton, QPushButton#addCancelButton {{ background: {PRIMARY}; border: 2px solid {OUTLINE}; min-width: 24px; max-width: 24px; padding: 2px; }}
         QWidget#taskRow {{ background: {TASK_PAPER}; border: 2px solid {OUTLINE}; }}
         QWidget#taskRow:focus {{ border-color: {PRIMARY}; }}
         QWidget#taskRow[completed="true"] {{ background: {TASK_PAPER}; color: #765F3A; }}

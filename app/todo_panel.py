@@ -83,13 +83,17 @@ class TodoPanel(QWidget):
 
         header = QHBoxLayout()
         self.heading = QLabel("今日任务", objectName="heading")
-        self.heading.setFont(pixel_font(load_fonts(), 24, bold=True))
+        self.heading.setFont(pixel_font(load_fonts(), 20, bold=True))
         header.addWidget(self.heading)
         header.addStretch()
-        self.calendar_button = QPushButton("日历")
+        self.calendar_button = QPushButton("▦", objectName="calendarButton")
+        self.calendar_button.setAccessibleName("打开日历")
         self.calendar_button.clicked.connect(self.show_calendar)
         header.addWidget(self.calendar_button)
         layout.addLayout(header)
+        self.header_divider = QFrame(objectName="headerDivider")
+        self.header_divider.setFixedHeight(3)
+        layout.addWidget(self.header_divider)
 
         self.stack = QStackedWidget()
         layout.addWidget(self.stack, 1)
@@ -97,15 +101,29 @@ class TodoPanel(QWidget):
         list_layout = QVBoxLayout(self.list_content)
         list_layout.setContentsMargins(0, 0, 0, 0)
         list_layout.setSpacing(7)
-        add_row = QHBoxLayout()
-        self.add_input = QLineEdit()
+        self.addStack = QStackedWidget(objectName="addStack")
+        self.add_button = QPushButton("＋ 添加任务", objectName="addButton")
+        self.add_button.clicked.connect(self._begin_add)
+        self.addStack.addWidget(self.add_button)
+        self.addEditorPage = QWidget(objectName="addEditorPage")
+        add_row = QHBoxLayout(self.addEditorPage)
+        add_row.setContentsMargins(4, 4, 4, 4)
+        add_row.setSpacing(4)
+        self.add_input = QLineEdit(objectName="addEditor")
         self.add_input.setPlaceholderText("输入任务…")
         self.add_input.returnPressed.connect(self.add_task)
-        self.add_button = QPushButton("添加", objectName="addButton")
-        self.add_button.clicked.connect(self.add_task)
+        self.add_input.installEventFilter(self)
+        self.addConfirmButton = QPushButton("✓", objectName="addConfirmButton")
+        self.addConfirmButton.setAccessibleName("确认添加任务")
+        self.addConfirmButton.clicked.connect(self.add_task)
+        self.addCancelButton = QPushButton("×", objectName="addCancelButton")
+        self.addCancelButton.setAccessibleName("取消添加任务")
+        self.addCancelButton.clicked.connect(self._cancel_add)
         add_row.addWidget(self.add_input, 1)
-        add_row.addWidget(self.add_button)
-        list_layout.addLayout(add_row)
+        add_row.addWidget(self.addConfirmButton)
+        add_row.addWidget(self.addCancelButton)
+        self.addStack.addWidget(self.addEditorPage)
+        self.addStack.setCurrentWidget(self.add_button)
         self.scroll = QScrollArea()
         self.scroll.setObjectName("taskScroll")
         self.scroll.setWidgetResizable(True)
@@ -118,6 +136,7 @@ class TodoPanel(QWidget):
         self.rows_layout.addStretch()
         self.scroll.setWidget(self.rows_host)
         list_layout.addWidget(self.scroll, 1)
+        list_layout.addWidget(self.addStack)
         self.stack.addWidget(self.list_content)
 
         self.calendar = CalendarView(today_provider=self._today_provider)
@@ -197,15 +216,19 @@ class TodoPanel(QWidget):
         self.calendar.refresh_today()
         self.calendar.set_month_statuses(statuses)
         self._clear_rows()
-        self.add_input.setVisible(is_today)
-        self.add_button.setVisible(is_today)
+        self.addStack.setVisible(is_today)
+        if not is_today:
+            self._cancel_add()
         self.heading.setText("今日任务" if is_today else selected_date.strftime("%Y-%m-%d"))
         for key, title, todos, read_only in sections:
             self._add_section(key, title, todos, read_only)
 
     def add_task(self) -> None:
         title = self.add_input.text().strip()
-        if not title or self.selected_date != self._today_provider():
+        if not title:
+            self._cancel_add()
+            return
+        if self.selected_date != self._today_provider():
             return
         try:
             self.database.add(title, self._today_provider())
@@ -213,8 +236,27 @@ class TodoPanel(QWidget):
             self._notify_database_error()
             return
         self.add_input.clear()
+        self.addStack.setCurrentWidget(self.add_button)
         self.refresh()
         self.tasks_changed.emit()
+
+    def _begin_add(self) -> None:
+        self.addStack.setCurrentWidget(self.addEditorPage)
+        self.add_input.setFocus(Qt.FocusReason.ShortcutFocusReason)
+
+    def _cancel_add(self) -> None:
+        self.add_input.clear()
+        self.addStack.setCurrentWidget(self.add_button)
+
+    def eventFilter(self, watched, event: QEvent) -> bool:
+        if (
+            watched is self.add_input
+            and event.type() == QEvent.Type.KeyPress
+            and event.key() == Qt.Key.Key_Escape
+        ):
+            self._cancel_add()
+            return True
+        return super().eventFilter(watched, event)
 
     def task_rows(self) -> list[TaskRow]:
         return list(self._rows)
@@ -225,7 +267,9 @@ class TodoPanel(QWidget):
     def can_dismiss_from_outside_click(self) -> bool:
         """Return whether a controller may dismiss for an outside pointer press."""
         focused = QApplication.focusWidget()
-        return not any(row.title_edit is focused for row in self._rows)
+        return focused is not self.add_input and not any(
+            row.title_edit is focused for row in self._rows
+        )
 
     def request_outside_dismissal(self) -> bool:
         """Emit the controller-facing dismissal request when editing does not own focus."""
