@@ -17,6 +17,7 @@ from app.geometry import place_panel
 from app.pet_assets import PetAssetLoader
 from app.pet_window import PetWindow
 from app.settings import SettingsStore, clamp_to_available_geometry
+from app.startup import StartupManager
 from app.todo_panel import TodoPanel
 
 
@@ -40,12 +41,14 @@ class AppController(QObject):
         settings_store: SettingsStore | None = None,
         today_provider: Callable[[], date] | None = None,
         now_provider: Callable[[], datetime] | None = None,
+        startup_manager: StartupManager | None = None,
     ) -> None:
         super().__init__(app)
         self.app = app
         self.database = database or TodoDatabase()
         self.settings_store = settings_store or SettingsStore(_default_settings_path())
         self.settings = self.settings_store.load()
+        self.startup_manager = startup_manager or StartupManager()
         self._today_provider = today_provider or date.today
         self._now_provider = now_provider or datetime.now
         pack = PetAssetLoader(RESOURCE_ROOT / "pets").load(self.settings.pet_id)
@@ -81,6 +84,16 @@ class AppController(QObject):
         self.restore_action = QAction("恢复桌面宠物", menu)
         self.restore_action.triggered.connect(self.restore_pet)
         menu.addAction(self.restore_action)
+        menu.addSeparator()
+        self.startup_action = QAction("开机启动", menu)
+        self.startup_action.setCheckable(True)
+        try:
+            startup_enabled = self.startup_manager.is_enabled()
+        except OSError:
+            startup_enabled = self.settings.launch_at_startup
+        self.startup_action.setChecked(startup_enabled)
+        self.startup_action.triggered.connect(self._set_startup_enabled)
+        menu.addAction(self.startup_action)
         menu.addSeparator()
         self.exit_action = QAction("退出 TodoCheck", menu)
         self.exit_action.triggered.connect(self.shutdown)
@@ -231,3 +244,18 @@ class AppController(QObject):
             QSystemTrayIcon.ActivationReason.DoubleClick,
         ):
             self.toggle_panel()
+
+    def _set_startup_enabled(self, enabled: bool) -> None:
+        previous = not enabled
+        try:
+            self.startup_manager.set_enabled(enabled)
+        except OSError:
+            self.startup_action.setChecked(previous)
+            self.tray.showMessage(
+                "TodoCheck",
+                "无法修改开机启动设置，请检查当前用户权限。",
+                QSystemTrayIcon.MessageIcon.Warning,
+            )
+            return
+        self.settings = replace(self.settings, launch_at_startup=enabled)
+        self.settings_store.save(self.settings)

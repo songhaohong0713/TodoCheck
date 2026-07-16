@@ -7,5 +7,5 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-start "Daily Todo" ".venv\Scripts\pythonw.exe" main.py
+start "TodoCheck" ".venv\Scripts\pythonw.exe" main.py
 
