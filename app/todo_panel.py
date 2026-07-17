@@ -34,6 +34,7 @@ class TodoPanel(QWidget):
     tasks_changed = Signal()
     completion_changed = Signal(int, bool)
     PANEL_WIDTH = 334
+    PANEL_HEIGHT = 480
 
     def event(self, event: QEvent) -> bool:
         if event.type() == QEvent.Type.WindowDeactivate:
@@ -159,7 +160,7 @@ class TodoPanel(QWidget):
         self.undo_timer.setInterval(5000)
         self.undo_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.undo_timer.timeout.connect(self._expire_undo)
-        self.resize(self.PANEL_WIDTH, 520)
+        self.resize(self.PANEL_WIDTH, self.PANEL_HEIGHT)
 
     def show_today(self) -> None:
         self.selected_date = self._today_provider()

@@ -16,6 +16,7 @@ PAPER = "#F6CF78"
 TASK_PAPER = "#FFE39A"
 EDITOR_PAPER = "#FFF0BD"
 PRIMARY = "#D9943E"
+BODY_FONT_SIZE = 13
 TODOCHECK_UI_COPY = "今日任务日历输入任务添加任务已删除删除撤销历史未完成今日创建当日任务未完成已完成…"
 
 
@@ -32,7 +33,8 @@ def load_fonts() -> str:
 
 
 def pixel_font(family: str, size: int = 12, *, bold: bool = False) -> QFont:
-    font = QFont(family, size)
+    font = QFont(family)
+    font.setPixelSize(size)
     font.setWeight(QFont.Weight.Bold if bold else QFont.Weight.Normal)
     font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
     return font
@@ -40,7 +42,7 @@ def pixel_font(family: str, size: int = 12, *, bold: bool = False) -> QFont:
 
 def panel_stylesheet(font_family: str) -> str:
     return f"""
-        QWidget {{ color: #4b2b1c; font-family: \"{font_family}\"; font-size: 12px; }}
+        QWidget {{ color: #4b2b1c; font-family: \"{font_family}\"; font-size: {BODY_FONT_SIZE}px; }}
         QWidget#outerFrame {{ background: {WOOD_OUTER}; border: 4px solid {OUTLINE}; }}
         QWidget#woodInner {{ background: {WOOD_INNER}; }}
         QWidget#paper {{ background: {PAPER}; }}
