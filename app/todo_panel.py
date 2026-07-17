@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 from app.calendar_view import CalendarView
 from app.database import TodoDatabase
 from app.models import Todo
-from app.styles import load_fonts, panel_stylesheet, pixel_font
+from app.styles import HEADING_FONT_SIZE, load_fonts, panel_stylesheet, pixel_font
 from app.task_row import TaskRow
 from app.task_service import TaskService
 
@@ -84,7 +84,7 @@ class TodoPanel(QWidget):
 
         header = QHBoxLayout()
         self.heading = QLabel("今日任务", objectName="heading")
-        self.heading.setFont(pixel_font(load_fonts(), 20, bold=True))
+        self.heading.setFont(pixel_font(load_fonts(), HEADING_FONT_SIZE, bold=True))
         header.addWidget(self.heading)
         header.addStretch()
         self.calendar_button = QPushButton("▦", objectName="calendarButton")

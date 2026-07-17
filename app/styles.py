@@ -16,7 +16,8 @@ PAPER = "#F6CF78"
 TASK_PAPER = "#FFE39A"
 EDITOR_PAPER = "#FFF0BD"
 PRIMARY = "#D9943E"
-BODY_FONT_SIZE = 13
+BODY_FONT_SIZE = 16
+HEADING_FONT_SIZE = 23
 TODOCHECK_UI_COPY = "今日任务日历输入任务添加任务已删除删除撤销历史未完成今日创建当日任务未完成已完成…"
 
 
@@ -51,7 +52,7 @@ def panel_stylesheet(font_family: str) -> str:
         QScrollArea#taskScroll {{ background: {PAPER}; border: 0; }}
         QWidget#taskViewport {{ background: {PAPER}; }}
         QWidget#rowsHost {{ background: {PAPER}; }}
-        QLabel#heading {{ color: #622d19; font-size: 20px; font-weight: bold; }}
+        QLabel#heading {{ color: #622d19; font-size: {HEADING_FONT_SIZE}px; font-weight: bold; }}
         QFrame#headerDivider {{ background: {OUTLINE}; border: 0; min-height: 3px; max-height: 3px; }}
         QLabel#sectionLabel {{ color: #8a4c29; font-weight: bold; padding-top: 4px; }}
         QLineEdit {{ background: #fff8d7; border: 2px solid #8e512d; padding: 6px; }}
