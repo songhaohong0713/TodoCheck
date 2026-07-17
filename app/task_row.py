@@ -36,6 +36,8 @@ class TaskRow(QWidget):
         self._saved_title = todo.title
         self._hovered = False
         self.setObjectName("taskRow")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setMinimumHeight(30)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         layout = QHBoxLayout(self)
