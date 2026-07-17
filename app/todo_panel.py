@@ -88,7 +88,7 @@ class TodoPanel(QWidget):
         header.addStretch()
         self.calendar_button = QPushButton("▦", objectName="calendarButton")
         self.calendar_button.setAccessibleName("打开日历")
-        self.calendar_button.clicked.connect(self.show_calendar)
+        self.calendar_button.clicked.connect(self.toggle_calendar)
         header.addWidget(self.calendar_button)
         layout.addLayout(header)
         self.header_divider = QFrame(objectName="headerDivider")
@@ -164,6 +164,7 @@ class TodoPanel(QWidget):
     def show_today(self) -> None:
         self.selected_date = self._today_provider()
         self.stack.setCurrentWidget(self.list_content)
+        self.calendar_button.setAccessibleName("打开日历")
         self.refresh()
 
     def show_date(self, selected: date) -> None:
@@ -171,11 +172,19 @@ class TodoPanel(QWidget):
             return
         self.selected_date = selected
         self.stack.setCurrentWidget(self.list_content)
+        self.calendar_button.setAccessibleName("打开日历")
         self.refresh()
 
     def show_calendar(self) -> None:
         self._refresh_calendar_statuses()
         self.stack.setCurrentWidget(self.calendar)
+        self.calendar_button.setAccessibleName("返回今日任务")
+
+    def toggle_calendar(self) -> None:
+        if self.stack.currentWidget() is self.calendar:
+            self.show_today()
+        else:
+            self.show_calendar()
 
     def refresh_for_new_day(self) -> None:
         """Move both task and calendar views onto the new live date boundary."""
