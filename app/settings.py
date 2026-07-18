@@ -24,9 +24,36 @@ class SettingsStore:
     def load(self) -> AppSettings:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            return AppSettings(**data)
-        except (OSError, json.JSONDecodeError, TypeError):
+        except (OSError, UnicodeError, json.JSONDecodeError):
             return AppSettings()
+        if not isinstance(data, dict):
+            return AppSettings()
+
+        defaults = AppSettings()
+        pet_id = data.get("pet_id")
+        pet_x = data.get("pet_x")
+        pet_y = data.get("pet_y")
+        launch_at_startup = data.get("launch_at_startup")
+        reduce_motion = data.get("reduce_motion")
+        return AppSettings(
+            pet_id=(
+                pet_id
+                if isinstance(pet_id, str) and pet_id.strip()
+                else defaults.pet_id
+            ),
+            pet_x=pet_x if isinstance(pet_x, int) and not isinstance(pet_x, bool) else None,
+            pet_y=pet_y if isinstance(pet_y, int) and not isinstance(pet_y, bool) else None,
+            launch_at_startup=(
+                launch_at_startup
+                if isinstance(launch_at_startup, bool)
+                else defaults.launch_at_startup
+            ),
+            reduce_motion=(
+                reduce_motion
+                if isinstance(reduce_motion, bool)
+                else defaults.reduce_motion
+            ),
+        )
 
     def save(self, settings: AppSettings) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

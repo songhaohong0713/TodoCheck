@@ -6,7 +6,7 @@ TodoCheck 是一个面向 Windows 的本地桌面待办工具。小鸡宠物常�
 
 - Windows 10 或 Windows 11
 - Python 3.10 或更高版本
-- 运行依赖仅为 `PySide6>=6.7,<7`
+- 运行依赖仅为经过验收的 `PySide6==6.11.1`
 
 ## 安装与启动
 
@@ -49,10 +49,3 @@ python -m venv .venv
 ## v1 范围
 
 v1 只内置 `chicken_default` 小鸡宠物，支持任务新增、编辑、完成、删除撤销、日历查看、桌面位置记忆、完成庆祝、托盘恢复和当前用户开机启动。应用完全离线运行，不包含账号、云同步、多人协作或其他宠物包。
-
-## 开发验证
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe -m compileall -q main.py app tests
-```

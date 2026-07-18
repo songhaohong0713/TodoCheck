@@ -350,7 +350,7 @@ class TodoPanel(QWidget):
             self._notify_database_error()
             self.refresh()
             return
-        self._refresh_calendar_statuses()
+        self.refresh()
         self.completion_changed.emit(todo_id, completed)
         self.tasks_changed.emit()
 
