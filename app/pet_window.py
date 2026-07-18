@@ -153,14 +153,14 @@ class PetWindow(QWidget):
 
     def create_context_menu(self) -> QMenu:
         menu = QMenu(self)
-        menu.addAction("浠婃棩浠诲姟").triggered.connect(self.show_today_requested)
+        menu.addAction("今日任务").triggered.connect(self.show_today_requested)
         launch_action = menu.addAction("开机启动")
         launch_action.setCheckable(True)
         launch_action.setChecked(self._startup_enabled)
         launch_action.triggered.connect(self.startup_changed)
         self._startup_action = launch_action
-        menu.addAction("鏆傛椂闅愯棌").triggered.connect(self.hide_requested)
-        menu.addAction("閫€鍑?TodoCheck").triggered.connect(self.exit_requested)
+        menu.addAction("暂时隐藏").triggered.connect(self.hide_requested)
+        menu.addAction("退出 TodoCheck").triggered.connect(self.exit_requested)
         menu.actions()[-2].setVisible(self._hide_available)
         return menu
 
