@@ -4,6 +4,7 @@ __pycache__/
 .superpowers/
 tests/
 docs/superpowers/
+prototypes/
 build/
 dist/
 *.spec
