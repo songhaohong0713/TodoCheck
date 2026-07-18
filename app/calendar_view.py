@@ -149,7 +149,7 @@ class CalendarView(QCalendarWidget):
         }
         muted_format = QTextCharFormat()
         muted_format.setForeground(self.MUTED_COLOR)
-        muted_format.setBackground(QColor("#F3D99D"))
+        muted_format.setBackground(QColor("#E6D6B8"))
         for value in other_month_dates:
             self.setDateTextFormat(value, muted_format)
         self._other_month_dates = other_month_dates
