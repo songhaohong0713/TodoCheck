@@ -4,7 +4,7 @@ from datetime import date
 from typing import Callable, Mapping
 
 from PySide6.QtCore import QDate, QIdentityProxyModel, QModelIndex, QRect, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPalette, QPen
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QCalendarWidget,
     QHeaderView,
@@ -59,9 +59,11 @@ class CalendarView(QCalendarWidget):
         self._today = self._today_provider()
         self._month_statuses: dict[date, DayStatus] = {}
         self._weekday_header_proxy: WeekdayHeaderProxy | None = None
+        self._month_label: QLabel | None = None
         self.setMaximumDate(self._to_qdate(self._today))
         self.clicked.connect(self._emit_date_selected)
         self.currentPageChanged.connect(self._update_next_month_navigation)
+        self.currentPageChanged.connect(self._sync_month_label)
         self._name_visual_surfaces()
         self._build_legend()
         self._update_next_month_navigation(self.yearShown(), self.monthShown())
@@ -73,8 +75,8 @@ class CalendarView(QCalendarWidget):
     @property
     def legend_entries(self) -> tuple[tuple[DayStatus, str], ...]:
         return (
-            (DayStatus.INCOMPLETE, "未完成"),
-            (DayStatus.COMPLETE, "已完成"),
+            (DayStatus.INCOMPLETE, "有未完成任务"),
+            (DayStatus.COMPLETE, "全部完成"),
         )
 
     @property
@@ -133,6 +135,42 @@ class CalendarView(QCalendarWidget):
         if next_button is not None:
             next_button.setEnabled((year, month) < (self._today.year, self._today.month))
 
+    def _sync_month_label(self, year: int, month: int) -> None:
+        if self._month_label is not None:
+            self._month_label.setText(f"{year}年 {month}月")
+
+    def _configure_navigation(self, navigation: QWidget) -> None:
+        previous_button = self.findChild(QToolButton, "qt_calendar_prevmonth")
+        next_button = self.findChild(QToolButton, "qt_calendar_nextmonth")
+        native_month = self.findChild(QToolButton, "qt_calendar_monthbutton")
+        native_year = self.findChild(QToolButton, "qt_calendar_yearbutton")
+        if previous_button is None or next_button is None:
+            return
+
+        previous_button.setIcon(QIcon())
+        previous_button.setText("<")
+        previous_button.setAccessibleName("上个月")
+        next_button.setIcon(QIcon())
+        next_button.setText(">")
+        next_button.setAccessibleName("下个月")
+
+        for native_control in (native_month, native_year):
+            if native_control is not None:
+                native_control.hide()
+
+        layout = navigation.layout()
+        if not isinstance(layout, QHBoxLayout):
+            return
+        for index in range(layout.count() - 2, 0, -1):
+            layout.takeAt(index)
+
+        month_label = QLabel(navigation, objectName="calendarMonthLabel")
+        month_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        month_label.setAccessibleName("当前月份")
+        layout.insertWidget(1, month_label, 1)
+        self._month_label = month_label
+        self._sync_month_label(self.yearShown(), self.monthShown())
+
     def _build_legend(self) -> None:
         legend = QWidget(self, objectName="calendarLegend")
         layout = QHBoxLayout(legend)
@@ -153,6 +191,7 @@ class CalendarView(QCalendarWidget):
         navigation = self.findChild(QWidget, "qt_calendar_navigationbar")
         if navigation is not None:
             navigation.setObjectName("calendarNavigation")
+            self._configure_navigation(navigation)
 
         table = self.findChild(QTableView, "qt_calendar_calendarview")
         if table is not None:
@@ -160,6 +199,7 @@ class CalendarView(QCalendarWidget):
             table.viewport().setObjectName("calendarViewport")
             self._install_weekday_header_proxy(table)
             table.setColumnHidden(0, True)
+            table.setShowGrid(True)
             header = table.horizontalHeader()
             if isinstance(header, QHeaderView):
                 header.setObjectName("calendarHeader")
