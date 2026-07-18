@@ -179,6 +179,8 @@ class TodoPanel(QWidget):
         self.refresh()
 
     def show_calendar(self) -> None:
+        today = self._today_provider()
+        self.calendar.setCurrentPage(today.year, today.month)
         self._refresh_calendar_statuses()
         self.stack.setCurrentWidget(self.calendar)
         self.calendar_button.setAccessibleName("返回今日任务")
