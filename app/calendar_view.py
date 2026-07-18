@@ -159,6 +159,7 @@ class CalendarView(QCalendarWidget):
             table.setObjectName("calendarTable")
             table.viewport().setObjectName("calendarViewport")
             self._install_weekday_header_proxy(table)
+            table.setColumnHidden(0, True)
             header = table.horizontalHeader()
             if isinstance(header, QHeaderView):
                 header.setObjectName("calendarHeader")
