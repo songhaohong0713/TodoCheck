@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QPushButton,
     QScrollArea,
@@ -132,6 +133,7 @@ class TodoPanel(QWidget):
         self.scroll.viewport().setObjectName("taskViewport")
         self.rows_host = QWidget(objectName="rowsHost")
         self.rows_layout = QVBoxLayout(self.rows_host)
+        self.rows_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
         self.rows_layout.setContentsMargins(0, 0, 0, 0)
         self.rows_layout.setSpacing(6)
         self.rows_layout.addStretch()
