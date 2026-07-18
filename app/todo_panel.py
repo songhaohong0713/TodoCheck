@@ -335,8 +335,11 @@ class TodoPanel(QWidget):
     def _clear_rows(self) -> None:
         while self.rows_layout.count() > 1:
             item = self.rows_layout.takeAt(0)
-            if item.widget() is not None:
-                item.widget().deleteLater()
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
         self._rows.clear()
         self._section_rows.clear()
 
