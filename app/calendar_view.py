@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Callable, Mapping
 
-from PySide6.QtCore import QDate, QRect, Qt, Signal
+from PySide6.QtCore import QDate, QIdentityProxyModel, QModelIndex, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QCalendarWidget,
@@ -16,6 +16,15 @@ from PySide6.QtWidgets import (
 )
 
 from app.models import DayStatus
+
+
+class WeekdayHeaderProxy(QIdentityProxyModel):
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
+        if role == Qt.ItemDataRole.DisplayRole and index.row() == 0 and index.column() > 0:
+            value = super().data(index, role)
+            if isinstance(value, str) and value.startswith("周"):
+                return value[1:]
+        return super().data(index, role)
 
 
 class CalendarView(QCalendarWidget):
@@ -49,6 +58,7 @@ class CalendarView(QCalendarWidget):
         self._today_provider = today_provider or date.today
         self._today = self._today_provider()
         self._month_statuses: dict[date, DayStatus] = {}
+        self._weekday_header_proxy: WeekdayHeaderProxy | None = None
         self.setMaximumDate(self._to_qdate(self._today))
         self.clicked.connect(self._emit_date_selected)
         self.currentPageChanged.connect(self._update_next_month_navigation)
@@ -148,9 +158,19 @@ class CalendarView(QCalendarWidget):
         if table is not None:
             table.setObjectName("calendarTable")
             table.viewport().setObjectName("calendarViewport")
+            self._install_weekday_header_proxy(table)
             header = table.horizontalHeader()
             if isinstance(header, QHeaderView):
                 header.setObjectName("calendarHeader")
+
+    def _install_weekday_header_proxy(self, table: QTableView) -> None:
+        source_model = table.model()
+        if source_model is None or isinstance(source_model, WeekdayHeaderProxy):
+            return
+        proxy = WeekdayHeaderProxy(self)
+        proxy.setSourceModel(source_model)
+        table.setModel(proxy)
+        self._weekday_header_proxy = proxy
 
     @staticmethod
     def _to_qdate(value: date) -> QDate:
