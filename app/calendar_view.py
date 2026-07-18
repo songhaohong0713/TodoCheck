@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Callable, Mapping
 
-from PySide6.QtCore import QDate, QIdentityProxyModel, QModelIndex, QRect, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen
+from PySide6.QtCore import QDate, QRect, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QTextCharFormat
 from PySide6.QtWidgets import (
     QCalendarWidget,
     QHeaderView,
@@ -16,15 +16,6 @@ from PySide6.QtWidgets import (
 )
 
 from app.models import DayStatus
-
-
-class WeekdayHeaderProxy(QIdentityProxyModel):
-    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
-        if role == Qt.ItemDataRole.DisplayRole and index.row() == 0 and index.column() > 0:
-            value = super().data(index, role)
-            if isinstance(value, str) and value.startswith("周"):
-                return value[1:]
-        return super().data(index, role)
 
 
 class CalendarView(QCalendarWidget):
@@ -58,15 +49,21 @@ class CalendarView(QCalendarWidget):
         self._today_provider = today_provider or date.today
         self._today = self._today_provider()
         self._month_statuses: dict[date, DayStatus] = {}
-        self._weekday_header_proxy: WeekdayHeaderProxy | None = None
         self._month_label: QLabel | None = None
+        self._other_month_dates: set[QDate] = set()
+        self.setHorizontalHeaderFormat(
+            QCalendarWidget.HorizontalHeaderFormat.SingleLetterDayNames
+        )
         self.setMaximumDate(self._to_qdate(self._today))
         self.clicked.connect(self._emit_date_selected)
         self.currentPageChanged.connect(self._update_next_month_navigation)
         self.currentPageChanged.connect(self._sync_month_label)
+        self.currentPageChanged.connect(self._apply_other_month_formats)
         self._name_visual_surfaces()
+        self._build_weekday_ribbon()
         self._build_legend()
         self._update_next_month_navigation(self.yearShown(), self.monthShown())
+        self._apply_other_month_formats(self.yearShown(), self.monthShown())
 
     @property
     def month_statuses(self) -> dict[date, DayStatus]:
@@ -117,7 +114,7 @@ class CalendarView(QCalendarWidget):
         if color.isValid():
             marker_size = max(3, min(6, rect.width() // 5, rect.height() // 5))
             marker = QRect(
-                rect.right() - marker_size - 2,
+                rect.center().x() - marker_size // 2,
                 rect.bottom() - marker_size - 2,
                 marker_size,
                 marker_size,
@@ -138,6 +135,24 @@ class CalendarView(QCalendarWidget):
     def _sync_month_label(self, year: int, month: int) -> None:
         if self._month_label is not None:
             self._month_label.setText(f"{year}年 {month}月")
+
+    def _apply_other_month_formats(self, year: int, month: int) -> None:
+        for value in self._other_month_dates:
+            self.setDateTextFormat(value, QTextCharFormat())
+
+        first = QDate(year, month, 1)
+        start = first.addDays(1 - first.dayOfWeek())
+        other_month_dates = {
+            start.addDays(offset)
+            for offset in range(42)
+            if start.addDays(offset).month() != month
+        }
+        muted_format = QTextCharFormat()
+        muted_format.setForeground(self.MUTED_COLOR)
+        muted_format.setBackground(QColor("#F3D99D"))
+        for value in other_month_dates:
+            self.setDateTextFormat(value, muted_format)
+        self._other_month_dates = other_month_dates
 
     def _configure_navigation(self, navigation: QWidget) -> None:
         previous_button = self.findChild(QToolButton, "qt_calendar_prevmonth")
@@ -187,6 +202,20 @@ class CalendarView(QCalendarWidget):
         if calendar_layout is not None:
             calendar_layout.addWidget(legend)
 
+    def _build_weekday_ribbon(self) -> None:
+        ribbon = QWidget(self, objectName="calendarWeekdayRibbon")
+        layout = QHBoxLayout(ribbon)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        for copy in ("一", "二", "三", "四", "五", "六", "日"):
+            label = QLabel(copy, ribbon, objectName="calendarWeekdayLabel")
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(label, 1)
+
+        calendar_layout = self.layout()
+        if calendar_layout is not None:
+            calendar_layout.insertWidget(1, ribbon)
+
     def _name_visual_surfaces(self) -> None:
         navigation = self.findChild(QWidget, "qt_calendar_navigationbar")
         if navigation is not None:
@@ -197,21 +226,12 @@ class CalendarView(QCalendarWidget):
         if table is not None:
             table.setObjectName("calendarTable")
             table.viewport().setObjectName("calendarViewport")
-            self._install_weekday_header_proxy(table)
             table.setColumnHidden(0, True)
+            table.setRowHidden(0, True)
             table.setShowGrid(True)
             header = table.horizontalHeader()
             if isinstance(header, QHeaderView):
                 header.setObjectName("calendarHeader")
-
-    def _install_weekday_header_proxy(self, table: QTableView) -> None:
-        source_model = table.model()
-        if source_model is None or isinstance(source_model, WeekdayHeaderProxy):
-            return
-        proxy = WeekdayHeaderProxy(self)
-        proxy.setSourceModel(source_model)
-        table.setModel(proxy)
-        self._weekday_header_proxy = proxy
 
     @staticmethod
     def _to_qdate(value: date) -> QDate:

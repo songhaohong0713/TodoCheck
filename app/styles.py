@@ -93,11 +93,13 @@ def panel_stylesheet(font_family: str) -> str:
         QCalendarWidget#calendarPage QSpinBox {{ background: {EDITOR_PAPER}; color: {OUTLINE}; border: 2px solid {OUTLINE}; border-radius: 0; selection-background-color: {PRIMARY}; }}
         QCalendarWidget#calendarPage QTableView#calendarTable,
         QCalendarWidget#calendarPage QWidget#calendarViewport {{ background: {TASK_PAPER}; alternate-background-color: {TASK_PAPER}; border: 0; gridline-color: #EDC475; }}
-        QCalendarWidget#calendarPage QTableView#calendarTable::item {{ background: {TASK_PAPER}; color: {OUTLINE}; border: 0; }}
-        QCalendarWidget#calendarPage QTableView#calendarTable::item:disabled {{ background: {TASK_PAPER}; color: #9A7747; }}
+        QCalendarWidget#calendarPage QTableView#calendarTable::item {{ color: {OUTLINE}; border: 0; }}
+        QCalendarWidget#calendarPage QTableView#calendarTable::item:disabled {{ color: #9A7747; }}
         QCalendarWidget#calendarPage QTableView#calendarTable::item:selected {{ background: {PRIMARY}; color: {OUTLINE}; }}
+        QWidget#calendarWeekdayRibbon {{ background: {PRIMARY}; border: 0; min-height: 30px; max-height: 30px; }}
+        QLabel#calendarWeekdayLabel {{ background: {PRIMARY}; color: {OUTLINE}; border: 0; font-weight: bold; }}
         QCalendarWidget#calendarPage QHeaderView#calendarHeader,
         QCalendarWidget#calendarPage QHeaderView#calendarHeader::section {{ background: {PAPER}; color: {OUTLINE}; border: 0; border-bottom: 2px solid {OUTLINE}; }}
-        QWidget#calendarLegend {{ background: {PAPER}; border: 0; }}
-        QWidget#calendarLegend QLabel {{ background: {PAPER}; }}
+        QWidget#calendarLegend {{ background: #EFC66D; border: 0; min-height: 30px; max-height: 34px; }}
+        QWidget#calendarLegend QLabel {{ background: #EFC66D; }}
     """
