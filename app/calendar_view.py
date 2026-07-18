@@ -28,6 +28,7 @@ class CalendarView(QCalendarWidget):
     TODAY_OUTLINE_COLOR = QColor("#7b4a2b")
     TASK_PAPER_COLOR = QColor("#FFE39A")
     MUTED_COLOR = QColor("#9A7747")
+    OTHER_MONTH_COLOR = QColor("#E6D6B8")
 
     def __init__(
         self,
@@ -102,7 +103,18 @@ class CalendarView(QCalendarWidget):
         self.updateCells()
 
     def paintCell(self, painter: QPainter, rect: QRect, value: QDate) -> None:
-        super().paintCell(painter, rect, value)
+        if value in self._other_month_dates:
+            painter.save()
+            painter.fillRect(rect, self.OTHER_MONTH_COLOR)
+            painter.setPen(self.MUTED_COLOR)
+            painter.drawText(
+                rect,
+                Qt.AlignmentFlag.AlignCenter,
+                str(value.day()),
+            )
+            painter.restore()
+        else:
+            super().paintCell(painter, rect, value)
         day = date(value.year(), value.month(), value.day())
         painter.save()
         if day == self._today:
@@ -141,7 +153,8 @@ class CalendarView(QCalendarWidget):
             self.setDateTextFormat(value, QTextCharFormat())
 
         first = QDate(year, month, 1)
-        start = first.addDays(1 - first.dayOfWeek())
+        days_to_previous_week = first.dayOfWeek() - 1 or 7
+        start = first.addDays(-days_to_previous_week)
         other_month_dates = {
             start.addDays(offset)
             for offset in range(42)
@@ -149,7 +162,7 @@ class CalendarView(QCalendarWidget):
         }
         muted_format = QTextCharFormat()
         muted_format.setForeground(self.MUTED_COLOR)
-        muted_format.setBackground(QColor("#E6D6B8"))
+        muted_format.setBackground(self.OTHER_MONTH_COLOR)
         for value in other_month_dates:
             self.setDateTextFormat(value, muted_format)
         self._other_month_dates = other_month_dates
