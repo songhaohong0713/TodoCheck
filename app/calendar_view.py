@@ -29,6 +29,7 @@ class CalendarView(QCalendarWidget):
     TASK_PAPER_COLOR = QColor("#FFE39A")
     MUTED_COLOR = QColor("#9A7747")
     OTHER_MONTH_COLOR = QColor("#E6D6B8")
+    OTHER_MONTH_TEXT_COLOR = QColor("#927B60")
 
     def __init__(
         self,
@@ -106,7 +107,7 @@ class CalendarView(QCalendarWidget):
         if value in self._other_month_dates:
             painter.save()
             painter.fillRect(rect, self.OTHER_MONTH_COLOR)
-            painter.setPen(self.MUTED_COLOR)
+            painter.setPen(self.OTHER_MONTH_TEXT_COLOR)
             painter.drawText(
                 rect,
                 Qt.AlignmentFlag.AlignCenter,
@@ -161,7 +162,7 @@ class CalendarView(QCalendarWidget):
             if start.addDays(offset).month() != month
         }
         muted_format = QTextCharFormat()
-        muted_format.setForeground(self.MUTED_COLOR)
+        muted_format.setForeground(self.OTHER_MONTH_TEXT_COLOR)
         muted_format.setBackground(self.OTHER_MONTH_COLOR)
         for value in other_month_dates:
             self.setDateTextFormat(value, muted_format)
