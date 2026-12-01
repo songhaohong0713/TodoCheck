@@ -134,7 +134,9 @@ class PetWindow(QWidget):
             x = (self.width() - scaled.width()) // 2
             y = self.height() - scaled.height()
             painter.drawPixmap(x, y, scaled)
-        if self._attention_visible:
+        # Packs with their own attention artwork (e.g. an exclamation mark)
+        # do not need the generic status dot on top.
+        if self._attention_visible and "attention" not in self._pack.manifest.states:
             diameter = 10
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(BERRY))

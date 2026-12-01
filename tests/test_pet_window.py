@@ -85,3 +85,19 @@ def test_context_menu_is_released_after_use(pet, qapp, monkeypatch):
         pet.contextMenuEvent(event)
     qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert pet.findChildren(QMenu) == []
+
+
+def test_bundled_pack_has_animated_celebration(pet):
+    pet.set_state("celebrate")
+    assert len(pet._frames) == 2
+    assert pet.animation_timer.isActive()
+    first = pet._frames[pet._frame_index].toImage()
+    pet.advance_frame()
+    assert pet._frames[pet._frame_index].toImage() != first
+
+
+def test_attention_artwork_replaces_status_dot(pet):
+    pet.set_state("attention")
+    pet.set_attention_visible(True)
+    corner = pet.grab().toImage().pixelColor(pet.width() - 11, 11)
+    assert corner.alpha() == 0  # no red dot painted over the artwork
