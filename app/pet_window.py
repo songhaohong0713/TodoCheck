@@ -13,6 +13,9 @@ class PetWindow(QWidget):
     """Render a pet pack and translate pointer gestures into application signals."""
 
     activated = Signal()
+    # Emitted continuously while dragging (for followers such as the panel).
+    dragged = Signal(QPoint)
+    # Emitted once when a drag ends; the place to persist the position.
     position_changed = Signal(QPoint)
     show_today_requested = Signal()
     startup_changed = Signal(bool)
@@ -33,6 +36,7 @@ class PetWindow(QWidget):
         self._reduce_motion = reduce_motion
         self._state = "idle"
         self._frames: tuple[QPixmap, ...] = ()
+        self._frame_cache: dict[str, tuple[QPixmap, ...]] = {}
         self._frame_index = 0
         self._attention_visible = False
         self._startup_enabled = False
@@ -67,14 +71,31 @@ class PetWindow(QWidget):
 
     def set_state(self, state: str) -> None:
         """Switch animation state, using the pack's own idle fallback."""
+        if state == self._state and self._frames:
+            return
         self._state = state
-        self._frames = tuple(QPixmap(str(path)) for path in self._pack.frames(state))
+        self._frames = self._load_frames(state)
         self._frame_index = 0
         if len(self._frames) > 1 and not self._reduce_motion:
             self.animation_timer.start()
         else:
             self.animation_timer.stop()
         self.update()
+
+    def _load_frames(self, state: str) -> tuple[QPixmap, ...]:
+        """Load and pre-scale a state's frames once; later switches reuse them."""
+        cached = self._frame_cache.get(state)
+        if cached is None:
+            cached = tuple(
+                QPixmap(str(path)).scaled(
+                    self.size(),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.FastTransformation,
+                )
+                for path in self._pack.frames(state)
+            )
+            self._frame_cache[state] = cached
+        return cached
 
     def set_attention_visible(self, visible: bool) -> None:
         """Show or hide the shared status dot independently of pack artwork."""
@@ -105,12 +126,7 @@ class PetWindow(QWidget):
         del event
         painter = QPainter(self)
         if self._frames:
-            frame = self._frames[self._frame_index]
-            scaled = frame.scaled(
-                self.size(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.FastTransformation,
-            )
+            scaled = self._frames[self._frame_index]
             x = (self.width() - scaled.width()) // 2
             y = self.height() - scaled.height()
             painter.drawPixmap(x, y, scaled)
@@ -139,7 +155,7 @@ class PetWindow(QWidget):
             if displacement.manhattanLength() >= self.DRAG_THRESHOLD:
                 self._dragged = True
                 self.move(self._window_at_press + displacement)
-                self.position_changed.emit(self.pos())
+                self.dragged.emit(self.pos())
             event.accept()
             return
         super().mouseMoveEvent(event)
@@ -147,7 +163,9 @@ class PetWindow(QWidget):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt API
         if event.button() == Qt.MouseButton.LeftButton and self._press_global is not None:
             displacement = event.globalPosition().toPoint() - self._press_global
-            if not self._dragged and displacement.manhattanLength() < self.DRAG_THRESHOLD:
+            if self._dragged:
+                self.position_changed.emit(self.pos())
+            elif displacement.manhattanLength() < self.DRAG_THRESHOLD:
                 self.activated.emit()
             self._press_global = None
             self._window_at_press = None
@@ -171,4 +189,9 @@ class PetWindow(QWidget):
         return menu
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802 - Qt API
-        self.create_context_menu().exec(event.globalPos())
+        menu = self.create_context_menu()
+        try:
+            menu.exec(event.globalPos())
+        finally:
+            self._startup_action = None
+            menu.deleteLater()

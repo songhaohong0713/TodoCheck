@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -71,6 +72,7 @@ class AppController(QObject):
         self._had_unfinished: bool | None = None
 
         self.pet.activated.connect(self.toggle_panel)
+        self.pet.dragged.connect(self._follow_pet)
         self.pet.position_changed.connect(self._save_pet_position)
         self.pet.show_today_requested.connect(self.show_today)
         self.pet.startup_changed.connect(self._set_startup_enabled)
@@ -135,6 +137,10 @@ class AppController(QObject):
         self.app.installEventFilter(self)
         crash_reporter.notifier = self._show_error_notification
         self._had_unfinished = None
+        try:
+            self.database.purge_expired_deletions(self._now_provider())
+        except sqlite3.Error:
+            logger.warning("Cannot purge expired deletions", exc_info=True)
         self._update_pet_attention()
         self._schedule_midnight_refresh()
         if self.database.recovery_backup is not None:
@@ -197,6 +203,7 @@ class AppController(QObject):
     def shutdown(self) -> None:
         logger.info("TodoCheck shutting down")
         crash_reporter.notifier = None
+        self.panel.finalize_pending_actions()
         self.midnight_timer.stop()
         self.celebrate_timer.stop()
         self.app.removeEventFilter(self)
@@ -207,14 +214,13 @@ class AppController(QObject):
         self.app.quit()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        # This filter sees every event in the application: bail out cheaply first.
+        if event.type() != QEvent.Type.MouseButtonPress or not self.panel.isVisible():
+            return super().eventFilter(watched, event)
         event_from_pet = watched is self.pet or (
             isinstance(watched, QWidget) and self.pet.isAncestorOf(watched)
         )
-        if (
-            event.type() == QEvent.Type.MouseButtonPress
-            and self.panel.isVisible()
-            and not event_from_pet
-        ):
+        if not event_from_pet:
             global_pos = getattr(event, "globalPosition", lambda: QCursor.pos())().toPoint()
             if not self.panel.frameGeometry().contains(global_pos):
                 self.panel.request_outside_dismissal()
@@ -239,15 +245,31 @@ class AppController(QObject):
         )
         self.panel.setGeometry(target)
 
+    def _follow_pet(self, position: QPoint) -> None:
+        del position
+        if self.panel.isVisible():
+            self._position_panel()
+
     def _save_pet_position(self, position: QPoint) -> None:
+        self._settle_pet(position)
+
+    def _settle_pet(self, position: QPoint) -> None:
+        """Clamp the pet onto a screen, persist any change, and re-anchor the panel."""
         screens = [screen.availableGeometry() for screen in self.app.screens()]
         position = clamp_to_available_geometry(position, self.pet.size(), screens)
         if self.pet.pos() != position:
             self.pet.move(position)
-        self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
-        self.settings_store.save(self.settings)
+        if (self.settings.pet_x, self.settings.pet_y) != (position.x(), position.y()):
+            self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
+            self._save_settings()
         if self.panel.isVisible():
             self._position_panel()
+
+    def _save_settings(self) -> None:
+        try:
+            self.settings_store.save(self.settings)
+        except OSError:
+            logger.warning("Cannot save settings", exc_info=True)
 
     def _screen_added(self, screen) -> None:
         screen.availableGeometryChanged.connect(self._screen_geometry_changed)
@@ -259,14 +281,7 @@ class AppController(QObject):
 
     def _screen_geometry_changed(self, *args) -> None:
         del args
-        screens = [screen.availableGeometry() for screen in self.app.screens()]
-        position = clamp_to_available_geometry(self.pet.pos(), self.pet.size(), screens)
-        if self.pet.pos() != position:
-            self.pet.move(position)
-        self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
-        self.settings_store.save(self.settings)
-        if self.panel.isVisible():
-            self._position_panel()
+        self._settle_pet(self.pet.pos())
 
     def _tasks_changed(self) -> None:
         unfinished = self._has_unfinished_tasks()
@@ -335,4 +350,4 @@ class AppController(QObject):
         self.startup_action.setChecked(enabled)
         self.pet.set_startup_enabled(enabled)
         self.settings = replace(self.settings, launch_at_startup=enabled)
-        self.settings_store.save(self.settings)
+        self._save_settings()

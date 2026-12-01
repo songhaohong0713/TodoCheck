@@ -185,8 +185,10 @@ class TodoPanel(QWidget):
     def show_calendar(self) -> None:
         today = self._today_provider()
         self.calendar.setCurrentPage(today.year, today.month)
+        self.calendar.refresh_today()
         self._refresh_calendar_statuses()
         self.stack.setCurrentWidget(self.calendar)
+        self.heading.setText("任务日历")
         self.calendar_button.setAccessibleName("返回今日任务")
 
     def toggle_calendar(self) -> None:
@@ -209,9 +211,14 @@ class TodoPanel(QWidget):
         if selected_date == self._today and current_today != self._today:
             selected_date = current_today
         is_today = selected_date == current_today
+        calendar_visible = self.stack.currentWidget() is self.calendar
         try:
-            statuses = self.database.month_statuses(
-                self.calendar.yearShown(), self.calendar.monthShown()
+            statuses = (
+                self.database.month_statuses(
+                    self.calendar.yearShown(), self.calendar.monthShown()
+                )
+                if calendar_visible
+                else None
             )
             if is_today:
                 groups = self.task_service.group_dashboard(
@@ -231,8 +238,9 @@ class TodoPanel(QWidget):
 
         self.selected_date = selected_date
         self._today = current_today
-        self.calendar.refresh_today()
-        self.calendar.set_month_statuses(statuses)
+        if statuses is not None:
+            self.calendar.refresh_today()
+            self.calendar.set_month_statuses(statuses)
         self._clear_rows()
         self.addStack.setVisible(is_today)
         if not is_today:
@@ -386,6 +394,20 @@ class TodoPanel(QWidget):
         self.undo_timer.start()
         self.refresh()
         self.tasks_changed.emit()
+
+    def finalize_pending_actions(self) -> None:
+        """Commit a delete still inside its undo window (used at shutdown)."""
+        if self._deleted_id is None:
+            return
+        self.undo_timer.stop()
+        try:
+            self.database.delete(self._deleted_id)
+        except sqlite3.Error:
+            logger.error("Cannot finalize pending delete", exc_info=True)
+            return
+        self._deleted_id = None
+        self._undo_deadline = None
+        self.undo_bar.hide()
 
     def _expire_undo(self) -> None:
         now = self._now_provider()

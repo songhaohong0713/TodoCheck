@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 import pytest
+from PySide6.QtCore import QPoint
 
 from app.controller import AppController
 from app.settings import SettingsStore
@@ -45,3 +46,41 @@ def test_tray_menu_offers_log_directory(controller, monkeypatch, tmp_path):
     controller.logs_action.trigger()
     assert opened == [str(tmp_path / "logs")]
     assert (tmp_path / "logs").is_dir()
+
+
+def test_drag_end_saves_settings_once(controller, tmp_path, monkeypatch):
+    saves = []
+    monkeypatch.setattr(controller.settings_store, "save", lambda settings: saves.append(settings))
+    for x in range(10):
+        controller.pet.dragged.emit(QPoint(200 + x, 200))
+    assert saves == []
+    controller.pet.move(210, 200)
+    controller.pet.position_changed.emit(QPoint(210, 200))
+    assert len(saves) == 1
+    controller.pet.position_changed.emit(QPoint(210, 200))
+    assert len(saves) == 1  # unchanged position is not rewritten
+
+
+def test_screen_change_without_movement_does_not_write(controller, monkeypatch):
+    controller._settle_pet(controller.pet.pos())
+    saves = []
+    monkeypatch.setattr(controller.settings_store, "save", lambda settings: saves.append(settings))
+    controller._screen_geometry_changed()
+    assert saves == []
+
+
+def test_start_purges_deletions_left_by_a_previous_run(controller, db):
+    stale = db.add("上次没删干净", TODAY)
+    db.soft_delete(stale, now=datetime(2026, 11, 30, 23, 0))
+    controller.start()
+    with db._connect() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM todos WHERE id = ?", (stale,)).fetchone()[0] == 0
+
+
+def test_shutdown_finalizes_pending_delete(controller, db):
+    todo_id = db.add("删掉我", TODAY)
+    controller.panel.refresh()
+    controller.panel._delete(todo_id)
+    controller.shutdown()
+    with db._connect() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM todos WHERE id = ?", (todo_id,)).fetchone()[0] == 0
