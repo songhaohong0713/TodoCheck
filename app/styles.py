@@ -28,11 +28,8 @@ PRIMARY_PRESSED = "#E4B862"
 LEAF = "#7DB24A"            # checked boxes, "all done"
 LEAF_DARK = "#4F7F2E"
 BERRY = "#D9534A"           # unfinished marker, attention dot
-GRID = "#F0DDB3"            # calendar gridlines
-LEGEND = "#F8E7BF"          # calendar legend strip
-MONTH_LABEL = "#F7D88F"
-OTHER_MONTH = "#EFE6D3"     # adjacent-month cells
-OTHER_MONTH_TEXT = "#B8A383"
+OTHER_MONTH_TEXT = "#CDBB9C"
+FUTURE_BORDER = "#DCC7A2"   # outline of days that cannot be opened yet
 UNDO_BAR = "#7A5434"
 UNDO_TEXT = "#FFF3D9"
 UNDO_BUTTON = "#9C6E44"
@@ -106,22 +103,23 @@ def panel_stylesheet(font_family: str) -> str:
         QWidget#undoBar QPushButton {{ color: {UNDO_TEXT}; background: {UNDO_BUTTON}; border-color: {PRIMARY}; }}
         QCalendarWidget#calendarPage {{ background: {PAPER}; border: 0; }}
         QCalendarWidget#calendarPage QWidget#calendarNavigation {{ background: {PAPER}; border: 0; padding: 4px 0; }}
-        QCalendarWidget#calendarPage QToolButton {{ background: {PRIMARY}; color: {OUTLINE}; border: 2px solid {OUTLINE}; border-radius: 0; padding: 2px 5px; }}
+        QCalendarWidget#calendarPage QToolButton {{ background: {PRIMARY}; color: {OUTLINE}; border: 2px solid {OUTLINE}; border-radius: 0; padding: 0; }}
+        QCalendarWidget#calendarPage QToolButton:hover {{ background: {PRIMARY_HOVER}; }}
         QCalendarWidget#calendarPage QToolButton#qt_calendar_prevmonth,
-        QCalendarWidget#calendarPage QToolButton#qt_calendar_nextmonth {{ min-width: 30px; max-width: 30px; min-height: 28px; max-height: 28px; font-weight: bold; }}
+        QCalendarWidget#calendarPage QToolButton#qt_calendar_nextmonth {{ min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; font-weight: bold; }}
         QCalendarWidget#calendarPage QToolButton:disabled {{ background: {PAPER}; color: {MUTED}; border-color: {MUTED}; }}
-        QCalendarWidget#calendarPage QLabel#calendarMonthLabel {{ background: {MONTH_LABEL}; color: {OUTLINE}; border: 2px solid {OUTLINE}; min-height: 24px; padding: 2px 8px; font-weight: bold; }}
+        QCalendarWidget#calendarPage QLabel#calendarMonthLabel {{ background: transparent; color: {HEADING}; border: 0; min-height: 24px; padding: 2px 8px; font-weight: bold; font-size: 18px; }}
         QCalendarWidget#calendarPage QMenu {{ background: {PAPER}; color: {OUTLINE}; border: 2px solid {OUTLINE}; }}
         QCalendarWidget#calendarPage QSpinBox {{ background: {EDITOR_PAPER}; color: {OUTLINE}; border: 2px solid {OUTLINE}; border-radius: 0; selection-background-color: {PRIMARY}; }}
         QCalendarWidget#calendarPage QTableView#calendarTable,
-        QCalendarWidget#calendarPage QWidget#calendarViewport {{ background: {TASK_PAPER}; alternate-background-color: {TASK_PAPER}; border: 0; gridline-color: {GRID}; }}
+        QCalendarWidget#calendarPage QWidget#calendarViewport {{ background: {PAPER}; alternate-background-color: {PAPER}; border: 0; }}
         QCalendarWidget#calendarPage QTableView#calendarTable::item {{ color: {OUTLINE}; border: 0; }}
         QCalendarWidget#calendarPage QTableView#calendarTable::item:disabled {{ color: {MUTED}; }}
         QCalendarWidget#calendarPage QTableView#calendarTable::item:selected {{ background: {PRIMARY}; color: {OUTLINE}; }}
-        QWidget#calendarWeekdayRibbon {{ background: {PRIMARY}; border: 0; min-height: 30px; max-height: 30px; }}
-        QLabel#calendarWeekdayLabel {{ background: {PRIMARY}; color: {OUTLINE}; border: 0; font-weight: bold; }}
+        QWidget#calendarWeekdayRibbon {{ background: {PAPER}; border: 0; min-height: 26px; max-height: 26px; }}
+        QLabel#calendarWeekdayLabel {{ background: {PAPER}; color: {SECTION}; border: 0; font-weight: bold; }}
         QCalendarWidget#calendarPage QHeaderView#calendarHeader,
         QCalendarWidget#calendarPage QHeaderView#calendarHeader::section {{ background: {PAPER}; color: {OUTLINE}; border: 0; border-bottom: 2px solid {OUTLINE}; }}
-        QWidget#calendarLegend {{ background: {LEGEND}; border: 0; min-height: 30px; max-height: 34px; }}
-        QWidget#calendarLegend QLabel {{ background: {LEGEND}; }}
+        QWidget#calendarLegend {{ background: {PAPER}; border: 0; min-height: 26px; max-height: 30px; }}
+        QWidget#calendarLegend QLabel {{ background: transparent; color: {SECTION}; }}
     """

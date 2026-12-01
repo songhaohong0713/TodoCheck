@@ -4,7 +4,7 @@ from datetime import date
 from typing import Callable, Mapping
 
 from PySide6.QtCore import QDate, QRect, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QTextCharFormat
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette
 from PySide6.QtWidgets import (
     QCalendarWidget,
     QHeaderView,
@@ -24,12 +24,15 @@ class CalendarView(QCalendarWidget):
 
     date_selected = Signal(object)
 
+    PAPER_COLOR = QColor(styles.PAPER)
+    TEXT_COLOR = QColor(styles.TEXT)
+    TODAY_FILL_COLOR = QColor(styles.PRIMARY)
+    FUTURE_BORDER_COLOR = QColor(styles.FUTURE_BORDER)
     INCOMPLETE_COLOR = QColor(styles.BERRY)
     COMPLETE_COLOR = QColor(styles.LEAF)
     TODAY_OUTLINE_COLOR = QColor(styles.OUTLINE)
     TASK_PAPER_COLOR = QColor(styles.TASK_PAPER)
     MUTED_COLOR = QColor(styles.MUTED)
-    OTHER_MONTH_COLOR = QColor(styles.OTHER_MONTH)
     OTHER_MONTH_TEXT_COLOR = QColor(styles.OTHER_MONTH_TEXT)
 
     def __init__(
@@ -105,31 +108,38 @@ class CalendarView(QCalendarWidget):
         self.updateCells()
 
     def paintCell(self, painter: QPainter, rect: QRect, value: QDate) -> None:
-        if value in self._other_month_dates:
-            painter.save()
-            painter.fillRect(rect, self.OTHER_MONTH_COLOR)
-            painter.setPen(self.OTHER_MONTH_TEXT_COLOR)
-            painter.drawText(
-                rect,
-                Qt.AlignmentFlag.AlignCenter,
-                str(value.day()),
-            )
-            painter.restore()
-        else:
-            super().paintCell(painter, rect, value)
-        day = date(value.year(), value.month(), value.day())
+        """Draw each day as a small card matching the task rows."""
         painter.save()
-        if day == self._today:
-            painter.setPen(QPen(self.TODAY_OUTLINE_COLOR, 2))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(rect.adjusted(1, 1, -2, -2))
+        painter.fillRect(rect, self.PAPER_COLOR)
+        font = QFont(self.font())
+        if value in self._other_month_dates:
+            painter.setFont(font)
+            painter.setPen(self.OTHER_MONTH_TEXT_COLOR)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(value.day()))
+            painter.restore()
+            return
+
+        day = date(value.year(), value.month(), value.day())
+        enabled = self.is_date_enabled(day)
+        is_today = day == self._today
+        tile = rect.adjusted(2, 2, -2, -2)
+        border = self.TODAY_OUTLINE_COLOR if enabled else self.FUTURE_BORDER_COLOR
+        fill = self.TODAY_FILL_COLOR if is_today else self.TASK_PAPER_COLOR
+        painter.fillRect(tile, border)
+        painter.fillRect(tile.adjusted(2, 2, -2, -2), fill)
 
         color = self.marker_color(self._month_statuses.get(day, DayStatus.EMPTY))
+        text_rect = tile.adjusted(0, 0, 0, -6) if color.isValid() else tile
+        font.setBold(is_today)
+        painter.setFont(font)
+        painter.setPen(self.TEXT_COLOR if enabled else self.MUTED_COLOR)
+        painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, str(value.day()))
+
         if color.isValid():
-            marker_size = max(3, min(6, rect.width() // 5, rect.height() // 5))
+            marker_size = max(4, min(8, tile.width() // 5, tile.height() // 5))
             marker = QRect(
-                rect.center().x() - marker_size // 2,
-                rect.bottom() - marker_size - 2,
+                tile.center().x() - marker_size // 2 + 1,
+                tile.bottom() - marker_size - 3,
                 marker_size,
                 marker_size,
             )
@@ -151,23 +161,20 @@ class CalendarView(QCalendarWidget):
             self._month_label.setText(f"{year}年 {month}月")
 
     def _apply_other_month_formats(self, year: int, month: int) -> None:
-        for value in self._other_month_dates:
-            self.setDateTextFormat(value, QTextCharFormat())
+        """Track the adjacent-month days shown in the 6-week grid.
 
+        ``paintCell`` draws every cell itself, so no text formats are needed;
+        the set only tells it which days to render as faint numbers.
+        """
         first = QDate(year, month, 1)
         days_to_previous_week = first.dayOfWeek() - 1 or 7
         start = first.addDays(-days_to_previous_week)
-        other_month_dates = {
+        self._other_month_dates = {
             start.addDays(offset)
             for offset in range(42)
             if start.addDays(offset).month() != month
         }
-        muted_format = QTextCharFormat()
-        muted_format.setForeground(self.OTHER_MONTH_TEXT_COLOR)
-        muted_format.setBackground(self.OTHER_MONTH_COLOR)
-        for value in other_month_dates:
-            self.setDateTextFormat(value, muted_format)
-        self._other_month_dates = other_month_dates
+        self.updateCells()
 
     def _configure_navigation(self, navigation: QWidget) -> None:
         previous_button = self.findChild(QToolButton, "qt_calendar_prevmonth")
@@ -207,8 +214,9 @@ class CalendarView(QCalendarWidget):
         layout.setContentsMargins(4, 2, 4, 2)
         layout.setSpacing(5)
         for status, copy in self.legend_entries:
-            marker = QLabel("■")
-            marker.setStyleSheet(f"color: {self.marker_color(status).name()};")
+            marker = QLabel()
+            marker.setFixedSize(8, 8)
+            marker.setStyleSheet(f"background: {self.marker_color(status).name()};")
             layout.addWidget(marker)
             layout.addWidget(QLabel(copy))
             layout.addSpacing(8)
@@ -224,6 +232,7 @@ class CalendarView(QCalendarWidget):
         layout.setSpacing(0)
         for copy in ("一", "二", "三", "四", "五", "六", "日"):
             label = QLabel(copy, ribbon, objectName="calendarWeekdayLabel")
+            label.setFont(QFont(self.font().family()))
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             layout.addWidget(label, 1)
 
@@ -243,7 +252,7 @@ class CalendarView(QCalendarWidget):
             table.viewport().setObjectName("calendarViewport")
             table.setColumnHidden(0, True)
             table.setRowHidden(0, True)
-            table.setShowGrid(True)
+            table.setShowGrid(False)
             header = table.horizontalHeader()
             if isinstance(header, QHeaderView):
                 header.setObjectName("calendarHeader")
