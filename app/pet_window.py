@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QContextMenuEvent, QMouseEvent, QPainter, QPix
 from PySide6.QtWidgets import QMenu, QWidget
 
 from app.pet_assets import PetPack
+from app.styles import BERRY
 
 
 class PetWindow(QWidget):
@@ -136,7 +137,7 @@ class PetWindow(QWidget):
         if self._attention_visible:
             diameter = 10
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#e53935"))
+            painter.setBrush(QColor(BERRY))
             painter.drawEllipse(QRect(self.width() - diameter - 6, 6, diameter, diameter))
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt API

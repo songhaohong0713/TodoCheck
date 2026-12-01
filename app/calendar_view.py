@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app import styles
 from app.models import DayStatus
 
 
@@ -23,13 +24,13 @@ class CalendarView(QCalendarWidget):
 
     date_selected = Signal(object)
 
-    INCOMPLETE_COLOR = QColor("#c33b32")
-    COMPLETE_COLOR = QColor("#4f8f3a")
-    TODAY_OUTLINE_COLOR = QColor("#7b4a2b")
-    TASK_PAPER_COLOR = QColor("#FFE39A")
-    MUTED_COLOR = QColor("#9A7747")
-    OTHER_MONTH_COLOR = QColor("#E6D6B8")
-    OTHER_MONTH_TEXT_COLOR = QColor("#927B60")
+    INCOMPLETE_COLOR = QColor(styles.BERRY)
+    COMPLETE_COLOR = QColor(styles.LEAF)
+    TODAY_OUTLINE_COLOR = QColor(styles.OUTLINE)
+    TASK_PAPER_COLOR = QColor(styles.TASK_PAPER)
+    MUTED_COLOR = QColor(styles.MUTED)
+    OTHER_MONTH_COLOR = QColor(styles.OTHER_MONTH)
+    OTHER_MONTH_TEXT_COLOR = QColor(styles.OTHER_MONTH_TEXT)
 
     def __init__(
         self,
