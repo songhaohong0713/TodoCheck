@@ -30,6 +30,10 @@ class SingleInstance(QObject):
     The lock file decides who is the primary instance (stale locks from a crash
     are recovered by ``QLockFile``); the local server only carries "show
     yourself" pings from secondary launches.
+
+    Any incoming connection counts as an activation request. Relying on the
+    payload is unreliable: on Windows named pipes the client may disconnect
+    before the server has buffered its bytes, and the message is lost.
     """
 
     activation_requested = Signal()
@@ -82,14 +86,13 @@ class SingleInstance(QObject):
 
     def _accept_connections(self) -> None:
         assert self._server is not None
+        activated = False
         while self._server.hasPendingConnections():
             socket = self._server.nextPendingConnection()
-            socket.disconnected.connect(socket.deleteLater)
-            socket.readyRead.connect(lambda s=socket: self._read(s))
-            if socket.bytesAvailable():
-                self._read(socket)
-
-    def _read(self, socket: QLocalSocket) -> None:
-        data = bytes(socket.readAll())
-        if ACTIVATE_MESSAGE.strip() in data:
+            if socket.state() == QLocalSocket.LocalSocketState.UnconnectedState:
+                socket.deleteLater()
+            else:
+                socket.disconnected.connect(socket.deleteLater)
+            activated = True
+        if activated:
             self.activation_requested.emit()

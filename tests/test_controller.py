@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint
@@ -44,7 +45,7 @@ def test_tray_menu_offers_log_directory(controller, monkeypatch, tmp_path):
     )
     controller.log_dir = tmp_path / "logs"
     controller.logs_action.trigger()
-    assert opened == [str(tmp_path / "logs")]
+    assert [Path(item) for item in opened] == [tmp_path / "logs"]
     assert (tmp_path / "logs").is_dir()
 
 
