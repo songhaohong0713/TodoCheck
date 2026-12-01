@@ -37,6 +37,7 @@ class PetWindow(QWidget):
         self._attention_visible = False
         self._startup_enabled = False
         self._hide_available = True
+        self._startup_available = True
         self._startup_action = None
         self._press_global: QPoint | None = None
         self._window_at_press: QPoint | None = None
@@ -86,6 +87,10 @@ class PetWindow(QWidget):
         self._startup_enabled = enabled
         if self._startup_action is not None:
             self._startup_action.setChecked(enabled)
+
+    def set_startup_available(self, available: bool) -> None:
+        """Hide the launch-at-login item on platforms that cannot support it."""
+        self._startup_available = available
 
     def set_hide_available(self, available: bool) -> None:
         """Control whether temporary hiding is safe to offer to the user."""
@@ -158,6 +163,7 @@ class PetWindow(QWidget):
         launch_action.setCheckable(True)
         launch_action.setChecked(self._startup_enabled)
         launch_action.triggered.connect(self.startup_changed)
+        launch_action.setVisible(self._startup_available)
         self._startup_action = launch_action
         menu.addAction("暂时隐藏").triggered.connect(self.hide_requested)
         menu.addAction("退出 TodoCheck").triggered.connect(self.exit_requested)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from functools import lru_cache
 
@@ -8,7 +9,7 @@ from PySide6.QtGui import QFont, QFontDatabase
 
 FONT_DIRECTORY = Path(__file__).resolve().parent / "resources" / "fonts"
 ARK_PIXEL_FONT = FONT_DIRECTORY / "ark-pixel-12px-proportional-zh_cn.ttf"
-FALLBACK_FONT = "Microsoft YaHei"
+FALLBACK_FONT = "PingFang SC" if sys.platform == "darwin" else "Microsoft YaHei"
 WOOD_OUTER = "#75411F"
 WOOD_INNER = "#A85F25"
 OUTLINE = "#4B2817"

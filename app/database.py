@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import sqlite3
 import tempfile
 from contextlib import contextmanager
@@ -8,6 +7,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
+from app import paths
 from app.models import DayStatus, Todo
 
 
@@ -29,16 +29,12 @@ class TodoDatabase:
 
     @staticmethod
     def _default_path() -> Path:
-        local_app_data = os.getenv("LOCALAPPDATA")
-        if local_app_data:
-            return Path(local_app_data) / "TodoCheck" / "todo.db"
-        return Path.home() / ".todocheck" / "todo.db"
+        return paths.database_path()
 
     def _copy_legacy_database(self) -> None:
-        local_app_data = os.getenv("LOCALAPPDATA")
-        if not local_app_data or self.path.exists():
+        legacy_path = paths.legacy_database_path()
+        if legacy_path is None or self.path.exists():
             return
-        legacy_path = Path(local_app_data) / "DailyTodo" / "todo.db"
         if legacy_path.exists():
             temporary_file = tempfile.NamedTemporaryFile(
                 dir=self.path.parent,

@@ -4,7 +4,9 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from app import paths
 from app.controller import AppController
+from app.single_instance import SingleInstance
 from app.styles import load_fonts
 
 
@@ -13,10 +15,20 @@ def main() -> int:
     app.setApplicationName("TodoCheck")
     app.setOrganizationName("TodoCheck")
     app.setQuitOnLastWindowClosed(False)
+
+    instance = SingleInstance(paths.data_dir() / "todocheck.lock")
+    if not instance.acquire():
+        instance.notify_primary()
+        return 0
+
     load_fonts()
     controller = AppController(app)
+    instance.activation_requested.connect(controller.show_today)
     controller.start()
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        instance.release()
 
 
 if __name__ == "__main__":

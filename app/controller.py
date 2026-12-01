@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -12,22 +11,17 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QTimer
 from PySide6.QtGui import QAction, QCursor, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
+from app import paths
 from app.database import TodoDatabase
 from app.geometry import place_panel
 from app.pet_assets import PetAssetLoader
 from app.pet_window import PetWindow
 from app.settings import SettingsStore, clamp_to_available_geometry
-from app.startup import StartupManager
+from app.startup import StartupBackend, create_startup_manager
 from app.todo_panel import TodoPanel
 
 
 RESOURCE_ROOT = Path(__file__).resolve().parent / "resources"
-
-
-def _default_settings_path() -> Path:
-    local = os.getenv("LOCALAPPDATA")
-    root = Path(local) / "TodoCheck" if local else Path.home() / ".todocheck"
-    return root / "settings.json"
 
 
 class AppController(QObject):
@@ -41,14 +35,14 @@ class AppController(QObject):
         settings_store: SettingsStore | None = None,
         today_provider: Callable[[], date] | None = None,
         now_provider: Callable[[], datetime] | None = None,
-        startup_manager: StartupManager | None = None,
+        startup_manager: StartupBackend | None = None,
     ) -> None:
         super().__init__(app)
         self.app = app
         self.database = database or TodoDatabase()
-        self.settings_store = settings_store or SettingsStore(_default_settings_path())
+        self.settings_store = settings_store or SettingsStore(paths.settings_path())
         self.settings = self.settings_store.load()
-        self.startup_manager = startup_manager or StartupManager()
+        self.startup_manager = startup_manager or create_startup_manager()
         self._today_provider = today_provider or date.today
         self._now_provider = now_provider or datetime.now
         pack = PetAssetLoader(RESOURCE_ROOT / "pets").load(self.settings.pet_id)
@@ -103,6 +97,9 @@ class AppController(QObject):
         except OSError:
             startup_enabled = self.settings.launch_at_startup
         self.startup_action.setChecked(startup_enabled)
+        startup_supported = getattr(self.startup_manager, "supported", True)
+        self.startup_action.setVisible(startup_supported)
+        self.pet.set_startup_available(startup_supported)
         self.pet.set_startup_enabled(startup_enabled)
         self.startup_action.triggered.connect(self._set_startup_enabled)
         menu.addAction(self.startup_action)
