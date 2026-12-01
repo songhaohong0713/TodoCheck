@@ -27,10 +27,10 @@ python -m venv .venv
 
 ## macOS（试用）
 
-macOS 目前可以从源码运行，尚未提供安装包。需要 Python 3.10 或更高版本，在项目目录打开“终端”：
+macOS 目前可以从源码运行，尚未提供安装包。需要 Python 3.10 或更高版本；macOS 自带的 `python3` 是 3.9，不能使用，请先安装 Python 3.12（`brew install python@3.12` 或从 python.org 下载）。然后在项目目录打开“终端”：
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
