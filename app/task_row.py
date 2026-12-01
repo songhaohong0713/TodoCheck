@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.models import Todo
+from app.styles import ui_icon
 
 
 class ClickableLabel(QLabel):
@@ -78,12 +79,12 @@ class TaskRow(QWidget):
         actions_layout = QHBoxLayout(self.row_actions)
         actions_layout.setContentsMargins(0, 0, 0, 0)
         actions_layout.setSpacing(2)
-        self.edit_button = self._action_button("E", "editButton", "编辑任务")
+        self.edit_button = self._action_button("pencil", "editButton", "编辑任务")
         self.move_today_button = QPushButton("移到今天")
         self.move_today_button.setObjectName("moveTodayButton")
         self.move_today_button.setAccessibleName("移到今天")
         self.move_today_button.setFixedHeight(22)
-        self.delete_button = self._action_button("X", "deleteButton", "删除任务")
+        self.delete_button = self._action_button("cross", "deleteButton", "删除任务")
         actions_layout.addWidget(self.edit_button)
         actions_layout.addWidget(self.move_today_button)
         actions_layout.addWidget(self.delete_button)
@@ -111,8 +112,10 @@ class TaskRow(QWidget):
         self._set_completed_style(todo.completed)
         self._update_action_visibility()
 
-    def _action_button(self, text: str, name: str, accessible_name: str) -> QPushButton:
-        button = QPushButton(text)
+    def _action_button(self, icon: str, name: str, accessible_name: str) -> QPushButton:
+        button = QPushButton()
+        button.setIcon(ui_icon(icon))
+        button.setIconSize(QSize(16, 16))
         button.setObjectName(name)
         button.setAccessibleName(accessible_name)
         button.setToolTip(accessible_name)

@@ -34,6 +34,10 @@ PALETTE = {
     "w": "#FBF3E4",  # hen body
     "g": "#E3D3B8",  # hen shade
     "S": "#FFC93C",  # sparkle
+    "P": "#F0928A",  # pencil eraser
+    "T": "#F7DFB0",  # bare wood (pencil tip)
+    "X": "#C2463C",  # delete cross
+    "o": "#6B4A2B",  # UI outline (matches styles.OUTLINE)
 }
 
 CHICK_IDLE = """
@@ -162,7 +166,46 @@ F.....F
 )
 HEN_CELEBRATE_2 = stamp(stamp(_HEN_HOP, STAR, 3, 0), STAR, 21, 10)
 
+# 8x8 UI icons, exported at 2x (16 px) and 4x (32 px, @2x).
+ICON_PENCIL = """
+.....oo.
+....oPPo
+...oYoPo
+..oYYYo.
+.oYYYo..
+oTYYo...
+oTTo....
+ooo.....
+"""
+
+ICON_CROSS = """
+XX....XX
+XXX..XXX
+.XXXXXX.
+..XXXX..
+..XXXX..
+.XXXXXX.
+XXX..XXX
+XX....XX
+"""
+
+ICON_CALENDAR = """
+.o....o.
+oooooooo
+oRRRRRRo
+oooooooo
+oWWWWWWo
+oWoWoWWo
+oWWWWWWo
+oooooooo
+"""
+
+UI_ICONS = {"pencil": ICON_PENCIL, "cross": ICON_CROSS, "calendar": ICON_CALENDAR}
+
 SPRITES = {
+    "icon_pencil": ICON_PENCIL,
+    "icon_cross": ICON_CROSS,
+    "icon_calendar": ICON_CALENDAR,
     "chick_idle": CHICK_IDLE,
     "hen_idle": HEN_IDLE,
     "hen_attention": HEN_ATTENTION,
@@ -191,6 +234,7 @@ def render(art: str, scale: int):
 ROOT = Path(__file__).resolve().parents[1]
 PET_DIR = ROOT / "app" / "resources" / "pets" / "chicken_default"
 RESOURCE_DIR = ROOT / "app" / "resources"
+ICON_DIR = RESOURCE_DIR / "icons"
 
 # Exported pet frames (24 px art x4 = the manifest's 96 px canvas).
 PET_FRAMES = {
@@ -229,6 +273,12 @@ def export_resources() -> None:
 
     from PIL import Image
     from PySide6.QtCore import QBuffer, QIODevice
+
+    ICON_DIR.mkdir(exist_ok=True)
+    for name, art in UI_ICONS.items():
+        render(art, 2).save(str(ICON_DIR / f"{name}.png"))
+        render(art, 4).save(str(ICON_DIR / f"{name}@2x.png"))
+        print("wrote", ICON_DIR / f"{name}.png", "(+@2x)")
 
     for filename, name in PET_FRAMES.items():
         render(SPRITES[name], 4).save(str(PET_DIR / filename))

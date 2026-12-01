@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from functools import lru_cache
 
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtGui import QFont, QFontDatabase, QIcon
 
 
 FONT_DIRECTORY = Path(__file__).resolve().parent / "resources" / "fonts"
@@ -13,7 +13,9 @@ FALLBACK_FONT = "PingFang SC" if sys.platform == "darwin" else "Microsoft YaHei"
 # Light wood + cream paper palette. Every colour used by the panel and the
 # calendar lives here so the whole look can be retuned in one place.
 WOOD_OUTER = "#C8915A"      # light wood frame
-WOOD_INNER = "#E6B97E"      # inner plank
+WOOD_INNER = "#E6B97E"      # plank base
+WOOD_SEAM = "#B17B46"       # gaps between planks
+WOOD_HIGHLIGHT = "#F6D7A4"  # bevel light, nail shine
 OUTLINE = "#6B4A2B"         # borders and strong strokes
 TEXT = "#5A3D24"            # body text
 HEADING = "#6B3F1F"         # panel title
@@ -58,11 +60,19 @@ def pixel_font(family: str, size: int = 12, *, bold: bool = False) -> QFont:
     return font
 
 
+ICON_DIRECTORY = Path(__file__).resolve().parent / "resources" / "icons"
+
+
+def ui_icon(name: str) -> QIcon:
+    """Pixel UI icon; QIcon picks up the ``@2x`` file on high-DPI screens."""
+    return QIcon(str(ICON_DIRECTORY / f"{name}.png"))
+
+
 def panel_stylesheet(font_family: str) -> str:
     return f"""
         QWidget {{ color: {TEXT}; font-family: \"{font_family}\"; font-size: {BODY_FONT_SIZE}px; }}
-        QWidget#outerFrame {{ background: {WOOD_OUTER}; border: 4px solid {OUTLINE}; }}
-        QWidget#woodInner {{ background: {WOOD_INNER}; }}
+        QWidget#outerFrame {{ background: {WOOD_INNER}; }}
+        QWidget#woodInner {{ background: transparent; }}
         QWidget#paper {{ background: {PAPER}; }}
         QStackedWidget {{ background: {PAPER}; border: 0; }}
         QWidget#listPage {{ background: {PAPER}; }}
@@ -78,6 +88,7 @@ def panel_stylesheet(font_family: str) -> str:
         QPushButton:hover {{ background: {PRIMARY_HOVER}; }}
         QPushButton:pressed {{ background: {PRIMARY_PRESSED}; }}
         QPushButton#calendarButton {{ min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; padding: 0; }}
+        QPushButton#calendarButton:hover {{ background: {PRIMARY_HOVER}; }}
         QStackedWidget#addStack {{ background: {PAPER}; border: 0; }}
         QPushButton#addButton {{ background: {PRIMARY}; color: {OUTLINE}; border-color: {OUTLINE}; text-align: center; }}
         QWidget#addEditorPage {{ background: {EDITOR_PAPER}; border: 2px solid {OUTLINE}; }}

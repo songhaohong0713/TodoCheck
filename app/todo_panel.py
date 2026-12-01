@@ -6,7 +6,8 @@ from datetime import date, datetime, timedelta
 from math import ceil
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, QTimer, Qt, Signal
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -25,9 +26,10 @@ from PySide6.QtWidgets import (
 from app.calendar_view import CalendarView
 from app.database import TodoDatabase
 from app.models import Todo
-from app.styles import HEADING_FONT_SIZE, load_fonts, panel_stylesheet, pixel_font
+from app.styles import HEADING_FONT_SIZE, load_fonts, panel_stylesheet, pixel_font, ui_icon
 from app.task_row import TaskRow
 from app.task_service import TaskService
+from app.wood_frame import FRAME_WIDTH, paint_wood_frame
 
 
 logger = logging.getLogger(__name__)
@@ -40,6 +42,11 @@ class TodoPanel(QWidget):
     completion_changed = Signal(int, bool)
     PANEL_WIDTH = 334
     PANEL_HEIGHT = 480
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        del event
+        painter = QPainter(self)
+        paint_wood_frame(painter, self.rect())
 
     def event(self, event: QEvent) -> bool:
         if event.type() == QEvent.Type.WindowDeactivate:
@@ -76,11 +83,11 @@ class TodoPanel(QWidget):
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(6, 6, 6, 6)
+        outer.setContentsMargins(FRAME_WIDTH, FRAME_WIDTH, FRAME_WIDTH, FRAME_WIDTH)
         wood_inner = QWidget(objectName="woodInner")
         outer.addWidget(wood_inner)
         wood_layout = QVBoxLayout(wood_inner)
-        wood_layout.setContentsMargins(4, 4, 4, 4)
+        wood_layout.setContentsMargins(0, 0, 0, 0)
         paper = QWidget(objectName="paper")
         wood_layout.addWidget(paper)
         layout = QVBoxLayout(paper)
@@ -92,7 +99,10 @@ class TodoPanel(QWidget):
         self.heading.setFont(pixel_font(load_fonts(), HEADING_FONT_SIZE, bold=True))
         header.addWidget(self.heading)
         header.addStretch()
-        self.calendar_button = QPushButton("▦", objectName="calendarButton")
+        self.calendar_button = QPushButton(objectName="calendarButton")
+        self.calendar_button.setIcon(ui_icon("calendar"))
+        self.calendar_button.setIconSize(QSize(16, 16))
+        self.calendar_button.setToolTip("日历")
         self.calendar_button.setAccessibleName("打开日历")
         self.calendar_button.clicked.connect(self.toggle_calendar)
         header.addWidget(self.calendar_button)
