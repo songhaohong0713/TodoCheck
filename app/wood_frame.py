@@ -54,9 +54,21 @@ def paint_wood_frame(painter: QPainter, rect: QRect) -> None:
     band = FRAME_WIDTH
 
     painter.save()
-    painter.fillRect(rect, outline)
-    wood = QRect(left + p, top + p, width - 2 * p, height - 2 * p)
-    painter.fillRect(wood, base)
+    # Only the border bands are painted; the paper widget covers the middle.
+    for strip in (
+        QRect(left, top, width, band),
+        QRect(left, bottom - band, width, band),
+        QRect(left, top + band, band, height - 2 * band),
+        QRect(right - band, top + band, band, height - 2 * band),
+    ):
+        painter.fillRect(strip, outline)
+    for strip in (
+        QRect(left + p, top + p, width - 2 * p, band - 2 * p),
+        QRect(left + p, bottom - band + p, width - 2 * p, band - 2 * p),
+        QRect(left + p, top + band - p, band - 2 * p, height - 2 * band + 2 * p),
+        QRect(right - band + p, top + band - p, band - 2 * p, height - 2 * band + 2 * p),
+    ):
+        painter.fillRect(strip, base)
 
     # Bevel: light along the top/left edges, darker along bottom/right.
     painter.fillRect(QRect(left + p, top + p, width - 2 * p, p), light)
