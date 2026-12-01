@@ -1,4 +1,4 @@
-"""Today-first behaviour: carry-over tasks, abandon, and pet attention."""
+"""Today-first behaviour: carry-over tasks and pet attention."""
 
 from datetime import date, datetime, timedelta
 
@@ -54,17 +54,6 @@ def test_dashboard_keeps_carry_over_tasks_completed_today(db):
     assert open_old
 
 
-def test_abandoned_tasks_leave_dashboard_but_stay_in_history(db):
-    todo_id = db.add("不做了", LAST_WEEK)
-    db.abandon(todo_id, now=NOW)
-    assert db.list_dashboard(TODAY) == []
-    [kept] = db.list_for_date(LAST_WEEK)
-    assert kept.abandoned
-    assert db.month_statuses(LAST_WEEK.year, LAST_WEEK.month) == {}
-    db.unabandon(todo_id)
-    assert [todo.id for todo in db.list_dashboard(TODAY)] == [todo_id]
-
-
 def test_has_unfinished_on_only_looks_at_that_day(db):
     db.add("旧任务", LAST_WEEK)
     assert not db.has_unfinished_on(TODAY)
@@ -72,14 +61,6 @@ def test_has_unfinished_on_only_looks_at_that_day(db):
     assert db.has_unfinished_on(TODAY)
     db.set_completed(today_id, True, now=NOW)
     assert not db.has_unfinished_on(TODAY)
-
-
-def test_postpone_clears_abandoned(db):
-    todo_id = db.add("捡回来", LAST_WEEK)
-    db.abandon(todo_id, now=NOW)
-    db.postpone(todo_id, TODAY)
-    [todo] = db.list_for_date(TODAY)
-    assert not todo.abandoned and not todo.completed
 
 
 def test_task_service_matches_database_rules(db):
@@ -104,16 +85,35 @@ def test_completing_a_carry_over_task_keeps_it_visible(controller, db):
     assert controller.panel.visible_titles("historical_unfinished") == ["上周的事"]
 
 
-def test_carry_over_rows_offer_move_and_abandon(controller, db):
+def test_carry_over_rows_offer_move_to_today(controller, db):
     old_id = db.add("旧的", LAST_WEEK)
     new_id = db.add("新的", TODAY)
     controller.panel.show_today()
     old_row, new_row = _row(controller.panel, old_id), _row(controller.panel, new_id)
     assert old_row.is_carry_over and not new_row.is_carry_over
     assert not old_row.move_today_button.isHidden()
-    assert not old_row.abandon_button.isHidden()
+    assert old_row.move_today_button.text() == "移到今天"
     assert old_row.edit_button.isHidden()
-    assert new_row.move_today_button.isHidden() and new_row.abandon_button.isHidden()
+    assert new_row.move_today_button.isHidden()
+    assert not new_row.edit_button.isHidden()
+
+
+def test_move_to_today_reopens_a_task_completed_earlier(db):
+    todo_id = db.add("重新做", LAST_WEEK)
+    db.set_completed(todo_id, True, now=datetime(2026, 11, 25, 10, 0))
+    db.postpone(todo_id, TODAY)
+    [todo] = db.list_for_date(TODAY)
+    assert todo.id == todo_id and not todo.completed and todo.completed_at is None
+
+
+def test_delete_from_history_can_be_undone(controller, db):
+    todo_id = db.add("删掉的旧任务", LAST_WEEK)
+    controller.panel.show_today()
+    _row(controller.panel, todo_id).delete_button.click()
+    assert controller.panel.visible_titles("historical_unfinished") == []
+    assert controller.panel.undo_label.text() == "任务已删除"
+    controller.panel.undo_delete()
+    assert controller.panel.visible_titles("historical_unfinished") == ["删掉的旧任务"]
 
 
 def test_move_to_today(controller, db):
@@ -124,40 +124,6 @@ def test_move_to_today(controller, db):
     assert controller.panel.visible_titles("today_created") == ["挪过来"]
     assert controller.pet.attention_visible
 
-
-def test_abandon_can_be_undone(controller, db):
-    todo_id = db.add("算了", LAST_WEEK)
-    controller.panel.show_today()
-    _row(controller.panel, todo_id).abandon_button.click()
-    assert controller.panel.visible_titles("historical_unfinished") == []
-    assert controller.panel.undo_label.text() == "任务已放弃"
-    assert not controller.panel.undo_bar.isHidden()
-    controller.panel.undo_delete()
-    assert controller.panel.visible_titles("historical_unfinished") == ["算了"]
-
-
-def test_abandon_after_delete_commits_the_delete(controller, db):
-    deleted = db.add("删", TODAY)
-    abandoned = db.add("弃", LAST_WEEK)
-    controller.panel.show_today()
-    controller.panel._delete(deleted)
-    controller.panel._abandon(abandoned)
-    with db._connect() as connection:
-        assert connection.execute("SELECT COUNT(*) FROM todos WHERE id = ?", (deleted,)).fetchone()[0] == 0
-    controller.panel.undo_delete()
-    assert controller.panel.visible_titles("historical_unfinished") == ["弃"]
-
-
-def test_abandoned_task_is_shown_muted_in_its_day(controller, db):
-    todo_id = db.add("放弃的", LAST_WEEK)
-    db.abandon(todo_id, now=NOW)
-    controller.panel.show_date(LAST_WEEK)
-    row = _row(controller.panel, todo_id)
-    assert row.property("abandoned") is True
-    assert row.title_label.font().strikeOut()
-
-
-# --- pet --------------------------------------------------------------------
 
 def test_old_tasks_alone_do_not_keep_the_red_dot_on(controller, db):
     db.add("陈年旧事", LAST_WEEK)

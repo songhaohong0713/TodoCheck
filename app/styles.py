@@ -73,17 +73,15 @@ def panel_stylesheet(font_family: str) -> str:
         QWidget#taskRow[completed="true"] {{ background: {TASK_PAPER}; color: #765F3A; }}
         QLabel#taskTitle {{ background: transparent; }}
         QWidget#taskRow[completed="true"] QLabel#taskTitle {{ color: #765F3A; }}
-        QWidget#taskRow[abandoned="true"] QLabel#taskTitle {{ color: #9A7747; }}
         QLineEdit#taskTitleEditor {{ background: {EDITOR_PAPER}; border: 2px solid {OUTLINE}; padding: 2px 4px; }}
         QLineEdit#taskTitleEditor:focus {{ border-color: {PRIMARY}; }}
         QCheckBox#taskCheckbox::indicator {{ width: 12px; height: 12px; border: 2px solid {OUTLINE}; background: {EDITOR_PAPER}; }}
         QCheckBox#taskCheckbox::indicator:checked {{ background: #709B40; border-color: #3D6128; }}
         QPushButton#editButton, QPushButton#deleteButton,
-        QPushButton#moveTodayButton, QPushButton#abandonButton {{ background: {EDITOR_PAPER}; color: {OUTLINE}; border: 2px solid {OUTLINE}; padding: 0; }}
-        QPushButton#editButton:hover, QPushButton#deleteButton:hover,
-        QPushButton#moveTodayButton:hover, QPushButton#abandonButton:hover,
-        QPushButton#editButton:focus, QPushButton#deleteButton:focus,
-        QPushButton#moveTodayButton:focus, QPushButton#abandonButton:focus {{ background: {PRIMARY}; }}
+        QPushButton#moveTodayButton {{ background: {EDITOR_PAPER}; color: {OUTLINE}; border: 2px solid {OUTLINE}; padding: 0; }}
+        QPushButton#moveTodayButton {{ padding: 0 5px; }}
+        QPushButton#editButton:hover, QPushButton#deleteButton:hover, QPushButton#moveTodayButton:hover,
+        QPushButton#editButton:focus, QPushButton#deleteButton:focus, QPushButton#moveTodayButton:focus {{ background: {PRIMARY}; }}
         QWidget#undoBar {{ background: #57311e; color: #fff2c1; }}
         QWidget#undoBar QLabel {{ color: #fff2c1; }}
         QWidget#undoBar QPushButton {{ color: #fff2c1; background: #8b552e; border-color: #d99a45; }}

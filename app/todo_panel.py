@@ -67,7 +67,6 @@ class TodoPanel(QWidget):
         self._rows: list[TaskRow] = []
         self._section_rows: dict[str, list[TaskRow]] = {}
         self._deleted_id: int | None = None
-        self._abandoned_id: int | None = None
         self._undo_deadline: datetime | None = None
         self.setFixedWidth(self.PANEL_WIDTH)
         self.setObjectName("outerFrame")
@@ -315,19 +314,14 @@ class TodoPanel(QWidget):
         return True
 
     def undo_delete(self) -> None:
-        """Undo the pending delete or abandon shown in the undo bar."""
-        if self._deleted_id is None and self._abandoned_id is None:
+        if self._deleted_id is None:
             return
         try:
-            if self._deleted_id is not None:
-                self.database.restore(self._deleted_id)
-            else:
-                self.database.unabandon(self._abandoned_id)
+            self.database.restore(self._deleted_id)
         except sqlite3.Error:
             self._notify_database_error()
             return
         self._deleted_id = None
-        self._abandoned_id = None
         self._undo_deadline = None
         self.undo_timer.stop()
         self.undo_bar.hide()
@@ -354,7 +348,6 @@ class TodoPanel(QWidget):
             row.title_changed.connect(self._set_title)
             row.delete_requested.connect(self._delete)
             row.move_to_today_requested.connect(self._move_to_today)
-            row.abandon_requested.connect(self._abandon)
             self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
             self._rows.append(row)
             section_rows.append(row)
@@ -405,7 +398,6 @@ class TodoPanel(QWidget):
             self.refresh()
             return
         self._deleted_id = todo_id
-        self._abandoned_id = None
         self._show_undo("任务已删除", deleted_at)
 
     def _move_to_today(self, todo_id: int) -> None:
@@ -417,21 +409,6 @@ class TodoPanel(QWidget):
             return
         self.refresh()
         self.tasks_changed.emit()
-
-    def _abandon(self, todo_id: int) -> None:
-        abandoned_at = self._now_provider()
-        try:
-            if self._deleted_id is not None:
-                # A newer undoable action replaces the pending delete: commit it.
-                self.database.delete(self._deleted_id)
-                self._deleted_id = None
-            self.database.abandon(todo_id, now=abandoned_at)
-        except sqlite3.Error:
-            self._notify_database_error()
-            self.refresh()
-            return
-        self._abandoned_id = todo_id
-        self._show_undo("任务已放弃", abandoned_at)
 
     def _show_undo(self, message: str, started_at: datetime) -> None:
         self.undo_label.setText(message)
@@ -469,7 +446,6 @@ class TodoPanel(QWidget):
                 self._notify_database_error()
                 return
         self._deleted_id = None
-        self._abandoned_id = None
         self._undo_deadline = None
         self.undo_bar.hide()
         self.tasks_changed.emit()

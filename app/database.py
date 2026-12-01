@@ -42,9 +42,7 @@ def _migrate_v1(connection: sqlite3.Connection) -> None:
 
 
 def _migrate_v2(connection: sqlite3.Connection) -> None:
-    """Abandoned tasks and lookup indexes."""
-    if "abandoned_at" not in _column_names(connection, "todos"):
-        connection.execute("ALTER TABLE todos ADD COLUMN abandoned_at TEXT")
+    """Index for the per-day and dashboard lookups."""
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_todos_plan_date ON todos(plan_date)"
     )
@@ -237,7 +235,7 @@ class TodoDatabase:
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT id, title, completed, plan_date, created_at, completed_at, abandoned_at
+                SELECT id, title, completed, plan_date, created_at, completed_at
                 FROM todos
                 WHERE plan_date = ? AND deleted_at IS NULL
                 ORDER BY completed ASC, id DESC
@@ -251,16 +249,14 @@ class TodoDatabase:
 
         Earlier tasks completed today stay listed (checked) until the day ends
         so finishing one gives visible feedback instead of making it vanish.
-        Abandoned tasks are excluded.
         """
         key = today.isoformat()
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT id, title, completed, plan_date, created_at, completed_at, abandoned_at
+                SELECT id, title, completed, plan_date, created_at, completed_at
                 FROM todos
                 WHERE deleted_at IS NULL
-                  AND abandoned_at IS NULL
                   AND (
                     plan_date = :today
                     OR (
@@ -279,14 +275,14 @@ class TodoDatabase:
         return [self._to_todo(row) for row in rows]
 
     def has_unfinished_on(self, day: date) -> bool:
-        """Whether ``day`` itself still has open (not abandoned) tasks."""
+        """Whether ``day`` itself still has open tasks."""
         with self._connect() as connection:
             row = connection.execute(
                 """
                 SELECT EXISTS (
                     SELECT 1 FROM todos
                     WHERE plan_date = ? AND completed = 0
-                      AND deleted_at IS NULL AND abandoned_at IS NULL
+                      AND deleted_at IS NULL
                 )
                 """,
                 (day.isoformat(),),
@@ -303,8 +299,7 @@ class TodoDatabase:
                 SELECT plan_date, COUNT(*) AS task_count,
                        SUM(completed) AS completed_count
                 FROM todos
-                WHERE deleted_at IS NULL AND abandoned_at IS NULL
-                  AND plan_date >= ? AND plan_date < ?
+                WHERE deleted_at IS NULL AND plan_date >= ? AND plan_date < ?
                 GROUP BY plan_date
                 """,
                 (start.isoformat(), end.isoformat()),
@@ -381,20 +376,6 @@ class TodoDatabase:
                 "UPDATE todos SET deleted_at = ? WHERE id = ?", (stamp, todo_id)
             )
 
-    def abandon(self, todo_id: int, now: datetime | None = None) -> None:
-        """Drop a task from active lists while keeping it in its day's history."""
-        stamp = (now or datetime.now()).isoformat(timespec="seconds")
-        with self._connect() as connection:
-            connection.execute(
-                "UPDATE todos SET abandoned_at = ? WHERE id = ?", (stamp, todo_id)
-            )
-
-    def unabandon(self, todo_id: int) -> None:
-        with self._connect() as connection:
-            connection.execute(
-                "UPDATE todos SET abandoned_at = NULL WHERE id = ?", (todo_id,)
-            )
-
     def restore(self, todo_id: int) -> None:
         with self._connect() as connection:
             connection.execute(
@@ -415,8 +396,7 @@ class TodoDatabase:
             connection.execute(
                 """
                 UPDATE todos
-                SET plan_date = ?, completed = 0, completed_at = NULL,
-                    abandoned_at = NULL
+                SET plan_date = ?, completed = 0, completed_at = NULL
                 WHERE id = ?
                 """,
                 (target_date.isoformat(), todo_id),
@@ -431,5 +411,4 @@ class TodoDatabase:
             plan_date=row["plan_date"],
             created_at=row["created_at"],
             completed_at=row["completed_at"],
-            abandoned=row["abandoned_at"] is not None,
         )

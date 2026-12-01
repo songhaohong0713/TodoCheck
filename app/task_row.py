@@ -28,7 +28,6 @@ class TaskRow(QWidget):
     title_changed = Signal(int, str)
     delete_requested = Signal(int)
     move_to_today_requested = Signal(int)
-    abandon_requested = Signal(int)
 
     def __init__(
         self,
@@ -41,10 +40,9 @@ class TaskRow(QWidget):
         super().__init__(parent)
         self.todo_id = todo.id
         self.is_read_only = read_only
-        # Open tasks carried over from an earlier day get "move to today" and
-        # "abandon" instead of the plain edit button (clicking the title edits).
+        # Open tasks carried over from an earlier day get "move to today"
+        # instead of the plain edit button (clicking the title still edits).
         self.is_carry_over = historical and not read_only and not todo.completed
-        self.is_abandoned = todo.abandoned
         self._editing = False
         self._saved_title = todo.title
         self._hovered = False
@@ -81,16 +79,16 @@ class TaskRow(QWidget):
         actions_layout.setContentsMargins(0, 0, 0, 0)
         actions_layout.setSpacing(2)
         self.edit_button = self._action_button("E", "editButton", "编辑任务")
-        self.move_today_button = self._action_button("今", "moveTodayButton", "移到今天")
-        self.abandon_button = self._action_button("弃", "abandonButton", "放弃任务")
+        self.move_today_button = QPushButton("移到今天")
+        self.move_today_button.setObjectName("moveTodayButton")
+        self.move_today_button.setAccessibleName("移到今天")
+        self.move_today_button.setFixedHeight(22)
         self.delete_button = self._action_button("X", "deleteButton", "删除任务")
         actions_layout.addWidget(self.edit_button)
         actions_layout.addWidget(self.move_today_button)
-        actions_layout.addWidget(self.abandon_button)
         actions_layout.addWidget(self.delete_button)
         self.edit_button.setVisible(not self.is_carry_over)
         self.move_today_button.setVisible(self.is_carry_over)
-        self.abandon_button.setVisible(self.is_carry_over)
         layout.addWidget(self.row_actions)
 
         for child in (
@@ -99,7 +97,6 @@ class TaskRow(QWidget):
             self.title_edit,
             self.edit_button,
             self.move_today_button,
-            self.abandon_button,
             self.delete_button,
         ):
             child.installEventFilter(self)
@@ -111,10 +108,6 @@ class TaskRow(QWidget):
         self.edit_button.clicked.connect(self.begin_edit)
         self.delete_button.clicked.connect(self.request_delete)
         self.move_today_button.clicked.connect(self.request_move_to_today)
-        self.abandon_button.clicked.connect(self.request_abandon)
-        if self.is_abandoned:
-            self.setProperty("abandoned", True)
-            self.title_label.setToolTip("已放弃")
         self._set_completed_style(todo.completed)
         self._update_action_visibility()
 
@@ -199,10 +192,6 @@ class TaskRow(QWidget):
         if self.is_carry_over:
             self.move_to_today_requested.emit(self.todo_id)
 
-    def request_abandon(self) -> None:
-        if self.is_carry_over:
-            self.abandon_requested.emit(self.todo_id)
-
     def enterEvent(self, event) -> None:
         self._hovered = True
         self._update_action_visibility()
@@ -258,7 +247,7 @@ class TaskRow(QWidget):
     def _set_completed_style(self, completed: bool) -> None:
         self.setProperty("completed", completed)
         font = self.title_label.font()
-        font.setStrikeOut(completed or self.is_abandoned)
+        font.setStrikeOut(completed)
         self.title_label.setFont(font)
         self.style().unpolish(self)
         self.style().polish(self)

@@ -18,6 +18,11 @@ def _columns(path):
         return {row[1] for row in connection.execute("PRAGMA table_info(todos)")}
 
 
+def _indexes(path):
+    with sqlite3.connect(path) as connection:
+        return {row[1] for row in connection.execute("PRAGMA index_list(todos)")}
+
+
 def _create_legacy(path, *, with_deleted_at):
     deleted = ", deleted_at TEXT" if with_deleted_at else ""
     with sqlite3.connect(path) as connection:
@@ -39,7 +44,8 @@ def _create_legacy(path, *, with_deleted_at):
 def test_fresh_database_is_created_at_latest_version_without_backup(tmp_path):
     db = TodoDatabase(tmp_path / "todo.db")
     assert _user_version(db.path) == SCHEMA_VERSION
-    assert {"deleted_at", "abandoned_at"} <= _columns(db.path)
+    assert "deleted_at" in _columns(db.path)
+    assert "idx_todos_plan_date" in _indexes(db.path)
     assert db.migration_backup is None
     assert list(tmp_path.glob("*.backup-*")) == []
 
@@ -52,11 +58,12 @@ def test_legacy_database_is_upgraded_and_backed_up(tmp_path, with_deleted_at):
     db = TodoDatabase(path)
 
     assert _user_version(path) == SCHEMA_VERSION
-    assert {"deleted_at", "abandoned_at"} <= _columns(path)
+    assert "deleted_at" in _columns(path)
+    assert "idx_todos_plan_date" in _indexes(path)
     assert [todo.title for todo in db.list_for_date(date(2026, 11, 20))] == ["老任务"]
     assert db.migration_backup is not None and db.migration_backup.exists()
     assert _user_version(db.migration_backup) == 0
-    assert "abandoned_at" not in _columns(db.migration_backup)
+    assert "idx_todos_plan_date" not in _indexes(db.migration_backup)
 
 
 def test_reopening_current_database_does_not_back_up_again(tmp_path):
@@ -73,14 +80,14 @@ def test_failed_migration_rolls_back(tmp_path, monkeypatch):
     _create_legacy(path, with_deleted_at=False)
 
     def broken(connection):
-        connection.execute("ALTER TABLE todos ADD COLUMN abandoned_at TEXT")
+        connection.execute("CREATE INDEX idx_todos_plan_date ON todos(plan_date)")
         raise RuntimeError("migration bug")
 
     monkeypatch.setitem(database_module.MIGRATIONS, 2, broken)
     with pytest.raises(RuntimeError):
         TodoDatabase(path)
     assert _user_version(path) == 0
-    assert "abandoned_at" not in _columns(path)
+    assert "idx_todos_plan_date" not in _indexes(path)
     assert "deleted_at" not in _columns(path)
 
 

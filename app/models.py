@@ -10,7 +10,6 @@ class Todo:
     plan_date: str
     created_at: str
     completed_at: str | None
-    abandoned: bool = False
 
 
 @dataclass(frozen=True)
