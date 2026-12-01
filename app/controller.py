@@ -57,7 +57,11 @@ class AppController(QObject):
         self._tray_available = QSystemTrayIcon.isSystemTrayAvailable()
         self.pet = PetWindow(pack, reduce_motion=self.settings.reduce_motion)
         self.pet.set_hide_available(self._tray_available)
-        self.panel = TodoPanel(self.database, today_provider=self._today_provider)
+        self.panel = TodoPanel(
+            self.database,
+            today_provider=self._today_provider,
+            now_provider=self._now_provider,
+        )
         self.tray = QSystemTrayIcon(QIcon(str(RESOURCE_ROOT / "chick.ico")), self)
         self.tray.setToolTip("TodoCheck")
         self._build_tray_menu()
@@ -308,10 +312,17 @@ class AppController(QObject):
         self._apply_pet_attention(unfinished)
 
     def _has_unfinished_tasks(self) -> bool:
-        return any(
-            not todo.completed
-            for todo in self.database.list_dashboard(self._today_provider())
-        )
+        """Only today's open tasks drive the pet's attention and celebration.
+
+        Older carry-over tasks are shown in the panel but deliberately ignored
+        here; otherwise one stale task keeps the red dot on forever and the
+        "all done" celebration can never happen.
+        """
+        try:
+            return self.database.has_unfinished_on(self._today_provider())
+        except sqlite3.Error:
+            logger.warning("Cannot read today's task state", exc_info=True)
+            return False
 
     def _apply_pet_attention(self, unfinished: bool) -> None:
         self.pet.set_attention_visible(unfinished)
