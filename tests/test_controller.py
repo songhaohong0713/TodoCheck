@@ -34,3 +34,14 @@ def test_unsupported_startup_hides_menu_entries(controller):
     menu = controller.pet.create_context_menu()
     labels = {action.text(): action for action in menu.actions()}
     assert not labels["开机启动"].isVisible()
+
+
+def test_tray_menu_offers_log_directory(controller, monkeypatch, tmp_path):
+    opened = []
+    monkeypatch.setattr(
+        "app.controller.QDesktopServices.openUrl", lambda url: opened.append(url.toLocalFile())
+    )
+    controller.log_dir = tmp_path / "logs"
+    controller.logs_action.trigger()
+    assert opened == [str(tmp_path / "logs")]
+    assert (tmp_path / "logs").is_dir()

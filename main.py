@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication
 
 from app import paths
 from app.controller import AppController
+from app.diagnostics import setup_logging
 from app.single_instance import SingleInstance
 from app.styles import load_fonts
 
@@ -21,6 +22,7 @@ def main() -> int:
         instance.notify_primary()
         return 0
 
+    setup_logging(paths.log_dir())
     load_fonts()
     controller = AppController(app)
     instance.activation_requested.connect(controller.show_today)

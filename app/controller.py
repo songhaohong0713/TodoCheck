@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QTimer
-from PySide6.QtGui import QAction, QCursor, QIcon
+from PySide6.QtCore import QEvent, QObject, QPoint, QTimer, QUrl
+from PySide6.QtGui import QAction, QCursor, QDesktopServices, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from app import paths
 from app.database import TodoDatabase
+from app.diagnostics import crash_reporter
 from app.geometry import place_panel
 from app.pet_assets import PetAssetLoader
 from app.pet_window import PetWindow
@@ -22,6 +24,8 @@ from app.todo_panel import TodoPanel
 
 
 RESOURCE_ROOT = Path(__file__).resolve().parent / "resources"
+
+logger = logging.getLogger(__name__)
 
 
 class AppController(QObject):
@@ -36,9 +40,11 @@ class AppController(QObject):
         today_provider: Callable[[], date] | None = None,
         now_provider: Callable[[], datetime] | None = None,
         startup_manager: StartupBackend | None = None,
+        log_dir: Path | None = None,
     ) -> None:
         super().__init__(app)
         self.app = app
+        self.log_dir = log_dir or paths.log_dir()
         self.database = database or TodoDatabase()
         self.settings_store = settings_store or SettingsStore(paths.settings_path())
         self.settings = self.settings_store.load()
@@ -95,6 +101,7 @@ class AppController(QObject):
         try:
             startup_enabled = self.startup_manager.is_enabled()
         except OSError:
+            logger.warning("Cannot read launch-at-login state", exc_info=True)
             startup_enabled = self.settings.launch_at_startup
         self.startup_action.setChecked(startup_enabled)
         startup_supported = getattr(self.startup_manager, "supported", True)
@@ -103,6 +110,10 @@ class AppController(QObject):
         self.pet.set_startup_enabled(startup_enabled)
         self.startup_action.triggered.connect(self._set_startup_enabled)
         menu.addAction(self.startup_action)
+        menu.addSeparator()
+        self.logs_action = QAction("打开日志目录", menu)
+        self.logs_action.triggered.connect(self.open_log_directory)
+        menu.addAction(self.logs_action)
         menu.addSeparator()
         self.exit_action = QAction("退出 TodoCheck", menu)
         self.exit_action.triggered.connect(self.shutdown)
@@ -122,18 +133,21 @@ class AppController(QObject):
         self.pet.show()
         self.tray.show()
         self.app.installEventFilter(self)
+        crash_reporter.notifier = self._show_error_notification
         self._had_unfinished = None
         self._update_pet_attention()
         self._schedule_midnight_refresh()
         if self.database.recovery_backup is not None:
+            logger.warning("Corrupt database moved to %s", self.database.recovery_backup)
             self.tray.showMessage(
                 "TodoCheck 已恢复数据库",
                 f"损坏的数据库已备份到：{self.database.recovery_backup}",
                 QSystemTrayIcon.MessageIcon.Warning,
             )
         if self._pet_pack_warning:
+            logger.warning("Pet pack degraded: %s", self._pet_pack_warning)
             self.tray.showMessage(
-                "TodoCheck pet resources degraded",
+                "TodoCheck 宠物资源加载异常",
                 self._pet_pack_warning,
                 QSystemTrayIcon.MessageIcon.Warning,
             )
@@ -170,7 +184,19 @@ class AppController(QObject):
         self._update_pet_attention()
         self._schedule_midnight_refresh()
 
+    def open_log_directory(self) -> None:
+        try:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            logger.warning("Cannot create log directory %s", self.log_dir, exc_info=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.log_dir)))
+
+    def _show_error_notification(self, message: str) -> None:
+        self.tray.showMessage("TodoCheck", message, QSystemTrayIcon.MessageIcon.Critical)
+
     def shutdown(self) -> None:
+        logger.info("TodoCheck shutting down")
+        crash_reporter.notifier = None
         self.midnight_timer.stop()
         self.celebrate_timer.stop()
         self.app.removeEventFilter(self)
@@ -297,6 +323,7 @@ class AppController(QObject):
         try:
             self.startup_manager.set_enabled(enabled)
         except OSError:
+            logger.warning("Cannot change launch-at-login", exc_info=True)
             self.startup_action.setChecked(previous)
             self.pet.set_startup_enabled(previous)
             self.tray.showMessage(

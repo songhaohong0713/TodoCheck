@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sqlite3
 from datetime import date, datetime, timedelta
 from math import ceil
@@ -27,6 +28,9 @@ from app.models import Todo
 from app.styles import HEADING_FONT_SIZE, load_fonts, panel_stylesheet, pixel_font
 from app.task_row import TaskRow
 from app.task_service import TaskService
+
+
+logger = logging.getLogger(__name__)
 
 
 class TodoPanel(QWidget):
@@ -411,6 +415,7 @@ class TodoPanel(QWidget):
         self.calendar.set_month_statuses(statuses)
 
     def _notify_database_error(self) -> None:
+        logger.error("Database operation failed", exc_info=True)
         self._error_notifier(
             "保存任务失败，请检查磁盘空间或稍后重试。"
         )
