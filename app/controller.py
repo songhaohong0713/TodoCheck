@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from time import monotonic
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -17,7 +18,7 @@ from app import paths
 from app.database import TodoDatabase
 from app.diagnostics import crash_reporter
 from app.geometry import place_panel
-from app.macos import IS_MACOS, menu_bar_icon
+from app.macos import IS_MACOS, activate_app, menu_bar_icon
 from app.pet_assets import PetAssetLoader
 from app.pet_window import PetWindow
 from app.settings import SettingsStore, clamp_to_available_geometry
@@ -26,6 +27,9 @@ from app.todo_panel import TodoPanel
 
 
 RESOURCE_ROOT = Path(__file__).resolve().parent / "resources"
+# Focus loss this soon after the panel opens is a window-system artefact
+# (seen on macOS), not the user clicking elsewhere.
+PANEL_DEACTIVATION_GRACE_SECONDS = 0.5
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +79,8 @@ class AppController(QObject):
         self.celebrate_timer.timeout.connect(self._update_pet_attention)
         self._started = False
         self._had_unfinished: bool | None = None
+        self._monotonic = monotonic
+        self._panel_shown_at: float | None = None
 
         self.pet.activated.connect(self.toggle_panel)
         self.pet.dragged.connect(self._follow_pet)
@@ -177,6 +183,9 @@ class AppController(QObject):
             return
         self.panel.show_today()
         self._position_panel()
+        if IS_MACOS:
+            activate_app()
+        self._panel_shown_at = self._monotonic()
         self.panel.show()
         self.panel.raise_()
         self.panel.activateWindow()
@@ -236,7 +245,8 @@ class AppController(QObject):
         if not event_from_pet:
             global_pos = getattr(event, "globalPosition", lambda: QCursor.pos())().toPoint()
             if not self.panel.frameGeometry().contains(global_pos):
-                self.panel.request_outside_dismissal()
+                if self.panel.request_outside_dismissal():
+                    logger.info("Panel dismissed: click outside on %r", watched)
         return super().eventFilter(watched, event)
 
     def _dismiss_deactivated_panel(self) -> None:
@@ -247,7 +257,15 @@ class AppController(QObject):
             isinstance(active, QWidget) and self.pet.isAncestorOf(active)
         ):
             return
-        self.panel.request_outside_dismissal()
+        if (
+            self._panel_shown_at is not None
+            and self._monotonic() - self._panel_shown_at < PANEL_DEACTIVATION_GRACE_SECONDS
+        ):
+            logger.info("Ignoring panel deactivation right after opening (active=%r)", active)
+            self.panel.activateWindow()
+            return
+        if self.panel.request_outside_dismissal():
+            logger.info("Panel dismissed: window deactivated (active=%r)", active)
 
     def _position_panel(self) -> None:
         screen = self.app.screenAt(self.pet.frameGeometry().center()) or self.app.primaryScreen()

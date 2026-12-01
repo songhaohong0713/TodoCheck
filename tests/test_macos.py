@@ -48,3 +48,13 @@ def test_pet_stays_visible_when_app_is_inactive(qapp):
     finally:
         pet.close()
         pet.deleteLater()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS AppKit")
+def test_activate_app_runs_on_macos(qapp):
+    assert macos.activate_app() is True
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="non-macOS behaviour")
+def test_activate_app_is_a_no_op_elsewhere():
+    assert macos.activate_app() is False

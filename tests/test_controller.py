@@ -97,3 +97,29 @@ def test_menu_bar_click_does_not_toggle_panel_on_macos(controller, monkeypatch):
     monkeypatch.setattr("app.controller.IS_MACOS", False)
     controller._tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
     assert toggles == [True]
+
+
+def test_spurious_deactivation_right_after_opening_is_ignored(controller, monkeypatch):
+    clock = [100.0]
+    controller._monotonic = lambda: clock[0]
+    controller.toggle_panel()
+    assert controller.panel.isVisible()
+    monkeypatch.setattr(controller.app, "activeWindow", lambda: None)
+
+    clock[0] = 100.1
+    controller._dismiss_deactivated_panel()
+    assert controller.panel.isVisible()
+
+    clock[0] = 101.0
+    controller._dismiss_deactivated_panel()
+    assert not controller.panel.isVisible()
+
+
+def test_opening_panel_activates_app_on_macos(controller, monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.controller.IS_MACOS", True)
+    monkeypatch.setattr("app.controller.activate_app", lambda: calls.append(True))
+    controller.toggle_panel()
+    assert calls == [True]
+    controller.toggle_panel()
+    assert calls == [True]  # closing does not re-activate

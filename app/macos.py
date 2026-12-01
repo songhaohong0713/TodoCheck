@@ -20,6 +20,37 @@ IS_MACOS = sys.platform == "darwin"
 _ACTIVATION_POLICY_ACCESSORY = 1
 
 
+def _shared_application():
+    """Return (NSApp pointer, objc library, objc_msgSend address), or None."""
+    objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+    ctypes.cdll.LoadLibrary(ctypes.util.find_library("AppKit"))
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    send_address = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+    get_object = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
+        send_address
+    )
+    application = get_object(
+        objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication")
+    )
+    if not application:
+        return None
+    return application, objc, send_address
+
+
+def _send_with_argument(selector: bytes, argument_type, argument) -> bool:
+    shared = _shared_application()
+    if shared is None:
+        return False
+    application, objc, send_address = shared
+    send = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, argument_type)(
+        send_address
+    )
+    return bool(send(application, objc.sel_registerName(selector), argument))
+
+
 def hide_dock_icon() -> bool:
     """Run as a menu-bar ("accessory") app so no Dock icon appears.
 
@@ -30,33 +61,29 @@ def hide_dock_icon() -> bool:
     if not IS_MACOS:
         return False
     try:
-        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
-        ctypes.cdll.LoadLibrary(ctypes.util.find_library("AppKit"))
-        objc.objc_getClass.restype = ctypes.c_void_p
-        objc.objc_getClass.argtypes = [ctypes.c_char_p]
-        objc.sel_registerName.restype = ctypes.c_void_p
-        objc.sel_registerName.argtypes = [ctypes.c_char_p]
-        send_address = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
-        get_object = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
-            send_address
-        )
-        set_policy = ctypes.CFUNCTYPE(
-            ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long
-        )(send_address)
-
-        ns_app_class = objc.objc_getClass(b"NSApplication")
-        application = get_object(ns_app_class, objc.sel_registerName(b"sharedApplication"))
-        if not application:
-            return False
-        return bool(
-            set_policy(
-                application,
-                objc.sel_registerName(b"setActivationPolicy:"),
-                _ACTIVATION_POLICY_ACCESSORY,
-            )
+        return _send_with_argument(
+            b"setActivationPolicy:", ctypes.c_long, _ACTIVATION_POLICY_ACCESSORY
         )
     except Exception:  # noqa: BLE001 - cosmetic; never block startup
         logger.warning("Cannot hide the Dock icon", exc_info=True)
+        return False
+
+
+def activate_app() -> bool:
+    """Bring TodoCheck to the foreground.
+
+    Accessory apps are not activated by clicking their windows, so a panel
+    shown from the pet would lose focus immediately (and dismiss itself)
+    unless the app is activated explicitly first.
+    """
+    if not IS_MACOS:
+        return False
+    try:
+        # The selector returns void; the bool result is meaningless.
+        _send_with_argument(b"activateIgnoringOtherApps:", ctypes.c_bool, True)
+        return True
+    except Exception:  # noqa: BLE001
+        logger.warning("Cannot activate the application", exc_info=True)
         return False
 
 
