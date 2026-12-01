@@ -53,6 +53,9 @@ class PetWindow(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # macOS hides Qt::Tool windows whenever the app is inactive; the pet
+        # must stay on the desktop while the user works in other apps.
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         size = pack.manifest.display_size
         self.setFixedSize(size, size)
 

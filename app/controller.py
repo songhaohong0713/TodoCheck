@@ -17,6 +17,7 @@ from app import paths
 from app.database import TodoDatabase
 from app.diagnostics import crash_reporter
 from app.geometry import place_panel
+from app.macos import IS_MACOS, menu_bar_icon
 from app.pet_assets import PetAssetLoader
 from app.pet_window import PetWindow
 from app.settings import SettingsStore, clamp_to_available_geometry
@@ -62,7 +63,7 @@ class AppController(QObject):
             today_provider=self._today_provider,
             now_provider=self._now_provider,
         )
-        self.tray = QSystemTrayIcon(QIcon(str(RESOURCE_ROOT / "chick.ico")), self)
+        self.tray = QSystemTrayIcon(self._tray_icon(), self)
         self.tray.setToolTip("TodoCheck")
         self._build_tray_menu()
         self.midnight_timer = QTimer(self)
@@ -92,6 +93,14 @@ class AppController(QObject):
         self.app.screenRemoved.connect(self._screen_removed)
         for screen in self.app.screens():
             screen.availableGeometryChanged.connect(self._screen_geometry_changed)
+
+    @staticmethod
+    def _tray_icon() -> QIcon:
+        if IS_MACOS:
+            icon = menu_bar_icon(RESOURCE_ROOT / "chick.png")
+            if not icon.isNull():
+                return icon
+        return QIcon(str(RESOURCE_ROOT / "chick.ico"))
 
     def _build_tray_menu(self) -> None:
         menu = QMenu()
@@ -338,6 +347,10 @@ class AppController(QObject):
         self.midnight_timer.start(min(milliseconds, 2_147_483_647))
 
     def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        # On macOS a click on the menu-bar item opens its menu (which has
+        # "显示今日任务"); toggling the panel as well would fight the menu.
+        if IS_MACOS:
+            return
         if reason in (
             QSystemTrayIcon.ActivationReason.Trigger,
             QSystemTrayIcon.ActivationReason.DoubleClick,

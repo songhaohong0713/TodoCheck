@@ -25,6 +25,17 @@ python -m venv .venv
 
 脚本会使用项目内 `.venv` 的 `pythonw.exe` 启动应用。如果虚拟环境不存在，脚本会显示提示并退出。
 
+## macOS（试用）
+
+macOS 目前可以从源码运行，尚未提供安装包。需要 Python 3.10 或更高版本，在项目目录打开“终端”：
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+之后双击 `start.command` 启动（首次可能需要在“系统设置 → 隐私与安全性”中允许运行）。TodoCheck 以菜单栏应用运行：不显示程序坞图标，点击菜单栏的小鸡图标打开菜单。数据位于 `~/Library/Application Support/TodoCheck`，开机启动通过当前用户的 LaunchAgent 实现。
+
 ## 数据、迁移与备份
 
 数据库默认位于：
@@ -63,7 +74,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-GitHub Actions 会在 Windows、macOS、Linux 上运行同一套测试。macOS 目前可以运行（数据位于 `~/Library/Application Support/TodoCheck`，开机启动使用 LaunchAgent），但尚未作为正式支持平台打包发布。
+GitHub Actions 会在 Windows、macOS、Linux 上运行同一套测试。
 
 ## v1 范围
 

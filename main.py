@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QApplication
 from app import paths
 from app.controller import AppController
 from app.diagnostics import setup_logging
+from app.macos import hide_dock_icon
 from app.single_instance import SingleInstance
 from app.styles import load_fonts
 
@@ -16,6 +17,7 @@ def main() -> int:
     app.setApplicationName("TodoCheck")
     app.setOrganizationName("TodoCheck")
     app.setQuitOnLastWindowClosed(False)
+    hide_dock_icon()
 
     instance = SingleInstance(paths.data_dir() / "todocheck.lock")
     if not instance.acquire():

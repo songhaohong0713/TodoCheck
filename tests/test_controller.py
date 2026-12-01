@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QSystemTrayIcon
 
 from app.controller import AppController
 from app.settings import SettingsStore
@@ -85,3 +86,14 @@ def test_shutdown_finalizes_pending_delete(controller, db):
     controller.shutdown()
     with db._connect() as connection:
         assert connection.execute("SELECT COUNT(*) FROM todos WHERE id = ?", (todo_id,)).fetchone()[0] == 0
+
+
+def test_menu_bar_click_does_not_toggle_panel_on_macos(controller, monkeypatch):
+    toggles = []
+    monkeypatch.setattr(controller, "toggle_panel", lambda: toggles.append(True))
+    monkeypatch.setattr("app.controller.IS_MACOS", True)
+    controller._tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert toggles == []
+    monkeypatch.setattr("app.controller.IS_MACOS", False)
+    controller._tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert toggles == [True]
