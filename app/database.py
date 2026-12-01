@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sqlite3
 import tempfile
 from contextlib import contextmanager
@@ -11,11 +12,53 @@ from app import paths
 from app.models import DayStatus, Todo
 
 
+logger = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 2
+MAX_MIGRATION_BACKUPS = 3
+
+
+def _column_names(connection: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+
+
+def _migrate_v1(connection: sqlite3.Connection) -> None:
+    """Base table; also patches pre-versioning files lacking ``deleted_at``."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS todos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            completed INTEGER NOT NULL DEFAULT 0,
+            plan_date TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            completed_at TEXT,
+            deleted_at TEXT
+        )
+        """
+    )
+    if "deleted_at" not in _column_names(connection, "todos"):
+        connection.execute("ALTER TABLE todos ADD COLUMN deleted_at TEXT")
+
+
+def _migrate_v2(connection: sqlite3.Connection) -> None:
+    """Abandoned tasks and lookup indexes."""
+    if "abandoned_at" not in _column_names(connection, "todos"):
+        connection.execute("ALTER TABLE todos ADD COLUMN abandoned_at TEXT")
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_todos_plan_date ON todos(plan_date)"
+    )
+
+
+MIGRATIONS = {1: _migrate_v1, 2: _migrate_v2}
+
+
 class TodoDatabase:
     def __init__(self, path: Path | None = None) -> None:
         use_default_path = path is None
         self.path = path or self._default_path()
         self.recovery_backup: Path | None = None
+        self.migration_backup: Path | None = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if use_default_path:
             self._copy_legacy_database()
@@ -111,26 +154,84 @@ class TodoDatabase:
             connection.close()
 
     def _initialize(self) -> None:
-        with self._connect() as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS todos (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    title TEXT NOT NULL,
-                    completed INTEGER NOT NULL DEFAULT 0,
-                    plan_date TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    completed_at TEXT,
-                    deleted_at TEXT
-                )
-                """
+        """Bring the schema up to ``SCHEMA_VERSION`` through ordered migrations.
+
+        ``PRAGMA user_version`` records the applied version. Databases created
+        before versioning report 0 and are upgraded by every migration, each
+        written to be idempotent against those historical layouts.
+        """
+        connection = sqlite3.connect(self.path, isolation_level=None)
+        try:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            has_todos = (
+                connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'todos'"
+                ).fetchone()
+                is not None
             )
-            columns = {
-                row["name"]
-                for row in connection.execute("PRAGMA table_info(todos)").fetchall()
-            }
-            if "deleted_at" not in columns:
-                connection.execute("ALTER TABLE todos ADD COLUMN deleted_at TEXT")
+        finally:
+            connection.close()
+
+        if version > SCHEMA_VERSION:
+            logger.warning(
+                "Database schema v%s is newer than this build (v%s); opening as-is",
+                version,
+                SCHEMA_VERSION,
+            )
+            return
+        if version == SCHEMA_VERSION:
+            return
+        if has_todos:
+            self.migration_backup = self._backup_before_migration(version)
+
+        connection = sqlite3.connect(self.path, isolation_level=None)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                for target in range(version + 1, SCHEMA_VERSION + 1):
+                    MIGRATIONS[target](connection)
+                    connection.execute(f"PRAGMA user_version = {target}")
+                connection.execute("COMMIT")
+            except BaseException:
+                connection.execute("ROLLBACK")
+                raise
+        finally:
+            connection.close()
+        logger.info("Database migrated from schema v%s to v%s", version, SCHEMA_VERSION)
+
+    def _backup_before_migration(self, version: int) -> Path:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup = self.path.with_name(f"{self.path.stem}.backup-v{version}-{stamp}.db")
+        suffix = 1
+        while backup.exists():
+            backup = self.path.with_name(
+                f"{self.path.stem}.backup-v{version}-{stamp}-{suffix}.db"
+            )
+            suffix += 1
+        source = sqlite3.connect(self.path)
+        try:
+            destination = sqlite3.connect(backup)
+            try:
+                source.backup(destination)
+            finally:
+                destination.close()
+        finally:
+            source.close()
+        logger.info("Backed up schema v%s database to %s", version, backup)
+        self._prune_migration_backups()
+        return backup
+
+    def _prune_migration_backups(self) -> None:
+        backups = sorted(
+            self.path.parent.glob(f"{self.path.stem}.backup-v*.db"),
+            key=lambda item: item.stat().st_mtime,
+        )
+        for stale in backups[:-MAX_MIGRATION_BACKUPS]:
+            try:
+                stale.unlink()
+            except OSError:
+                logger.warning("Cannot remove old backup %s", stale, exc_info=True)
 
     def list_for_date(self, plan_date: date) -> list[Todo]:
         with self._connect() as connection:
