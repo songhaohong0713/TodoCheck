@@ -38,8 +38,19 @@ SMOKE_TEST_FLAG = "--smoke-test"
 EXIT_SMOKE_TEST_FAILED = 3
 
 
+def bundle_root() -> Path:
+    """Where bundled top-level files live: the PyInstaller dir or the repo."""
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+
+
+REQUIRED_NOTICES = ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/LGPL-3.0.txt")
+
+
 def smoke_test_problems(controller: AppController) -> list[str]:
     problems = []
+    for notice in REQUIRED_NOTICES:
+        if not (bundle_root() / notice).is_file():
+            problems.append(f"missing bundled file: {notice}")
     if controller._pet_pack_warning:
         problems.append(f"pet pack: {controller._pet_pack_warning}")
     if not controller.pet._frames or controller.pet._frames[0].isNull():

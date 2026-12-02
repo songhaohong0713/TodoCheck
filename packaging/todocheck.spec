@@ -28,7 +28,13 @@ else:
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
-    datas=[(str(RESOURCES), "app/resources")],
+    datas=[
+        (str(RESOURCES), "app/resources"),
+        # License and third-party notices travel with every build.
+        (str(ROOT / "LICENSE"), "."),
+        (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
+        (str(ROOT / "licenses"), "licenses"),
+    ],
     excludes=["tkinter", "unittest", "pytest", "PIL"],
     noarchive=False,
 )
