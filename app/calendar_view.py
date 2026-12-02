@@ -57,6 +57,10 @@ class CalendarView(QCalendarWidget):
         self._month_statuses: dict[date, DayStatus] = {}
         self._month_label: QLabel | None = None
         self._other_month_dates: set[QDate] = set()
+        # The weekday ribbon is drawn Monday-first (Chinese convention); pin the
+        # grid to match instead of following the system locale, which starts
+        # weeks on Sunday on many macOS setups and shifted every date a column.
+        self.setFirstDayOfWeek(Qt.DayOfWeek.Monday)
         self.setHorizontalHeaderFormat(
             QCalendarWidget.HorizontalHeaderFormat.SingleLetterDayNames
         )
@@ -112,7 +116,7 @@ class CalendarView(QCalendarWidget):
         painter.save()
         painter.fillRect(rect, self.PAPER_COLOR)
         font = QFont(self.font())
-        if value in self._other_month_dates:
+        if self._is_other_month(value):
             painter.setFont(font)
             painter.setPen(self.OTHER_MONTH_TEXT_COLOR)
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(value.day()))
@@ -146,6 +150,9 @@ class CalendarView(QCalendarWidget):
             painter.fillRect(marker, color)
         painter.restore()
 
+    def _is_other_month(self, value: QDate) -> bool:
+        return (value.year(), value.month()) != (self.yearShown(), self.monthShown())
+
     def _emit_date_selected(self, value: QDate) -> None:
         day = date(value.year(), value.month(), value.day())
         if self.is_date_enabled(day):
@@ -167,8 +174,8 @@ class CalendarView(QCalendarWidget):
         the set only tells it which days to render as faint numbers.
         """
         first = QDate(year, month, 1)
-        days_to_previous_week = first.dayOfWeek() - 1 or 7
-        start = first.addDays(-days_to_previous_week)
+        offset_into_week = (first.dayOfWeek() - self.firstDayOfWeek().value) % 7
+        start = first.addDays(-(offset_into_week or 7))
         self._other_month_dates = {
             start.addDays(offset)
             for offset in range(42)
