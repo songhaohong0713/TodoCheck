@@ -181,6 +181,7 @@ def _run_guard(manager):
     return subprocess.run(arguments, capture_output=True, text=True, timeout=10)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the LaunchAgent guard is a POSIX shell script")
 def test_launch_agent_guard_runs_the_app_when_present(tmp_path):
     app = tmp_path / "My Apps" / "TodoCheck"  # path with a space
     app.parent.mkdir()
@@ -195,6 +196,7 @@ def test_launch_agent_guard_runs_the_app_when_present(tmp_path):
     assert manager.plist_path.exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the LaunchAgent guard is a POSIX shell script")
 def test_launch_agent_guard_removes_itself_when_app_was_deleted(tmp_path):
     manager = LaunchAgentStartupManager(
         tmp_path / "agents", arguments=[str(tmp_path / "Trash" / "TodoCheck.app" / "TodoCheck")]
