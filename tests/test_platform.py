@@ -67,9 +67,47 @@ def test_launch_agent_round_trip(tmp_path):
     assert not manager.is_enabled()
 
 
-def test_launch_agent_ignores_other_installations(tmp_path):
+def test_stale_launch_agent_counts_as_enabled_and_can_be_removed(tmp_path):
     LaunchAgentStartupManager(tmp_path, arguments=["/old/TodoCheck"]).set_enabled(True)
-    assert not LaunchAgentStartupManager(tmp_path, arguments=["/new/TodoCheck"]).is_enabled()
+    manager = LaunchAgentStartupManager(tmp_path, arguments=["/new/TodoCheck"])
+    assert manager.is_enabled()
+    manager.set_enabled(False)
+    assert not manager.plist_path.exists()
+
+
+def test_launch_agent_repair_points_entry_at_current_install(tmp_path):
+    LaunchAgentStartupManager(tmp_path, arguments=["/old/TodoCheck"]).set_enabled(True)
+    manager = LaunchAgentStartupManager(tmp_path, arguments=["/new/TodoCheck"])
+    assert manager.repair() is True
+    with manager.plist_path.open("rb") as handle:
+        assert plistlib.load(handle)["ProgramArguments"] == ["/new/TodoCheck"]
+    assert manager.repair() is False
+
+
+def test_launch_agent_repair_never_creates_an_entry(tmp_path):
+    manager = LaunchAgentStartupManager(tmp_path, arguments=["/new/TodoCheck"])
+    assert manager.repair() is False
+    assert not manager.plist_path.exists()
+
+
+def test_unreadable_launch_agent_still_counts_as_enabled(tmp_path):
+    manager = LaunchAgentStartupManager(tmp_path, arguments=["/new/TodoCheck"])
+    tmp_path.mkdir(exist_ok=True)
+    manager.plist_path.write_bytes(b"not a plist")
+    assert manager.is_enabled()
+    assert manager.repair() is True
+    assert manager._registered_arguments() == ["/new/TodoCheck"]
+
+
+def test_stale_windows_entry_counts_as_enabled_and_is_repaired():
+    registry = FakeRegistry()
+    StartupManager(registry, command='"old" "main.py"').set_enabled(True)
+    manager = StartupManager(registry, command='"new" "main.py"')
+    assert manager.is_enabled()
+    assert manager.repair() is True
+    assert registry.read(StartupManager.RUN_KEY, StartupManager.VALUE_NAME) == '"new" "main.py"'
+    manager.set_enabled(False)
+    assert not manager.is_enabled()
 
 
 def test_unsupported_platform(monkeypatch):
@@ -78,6 +116,7 @@ def test_unsupported_platform(monkeypatch):
     assert isinstance(manager, UnsupportedStartupManager)
     assert manager.supported is False
     assert manager.is_enabled() is False
+    assert manager.repair() is False
     with pytest.raises(OSError):
         manager.set_enabled(True)
 

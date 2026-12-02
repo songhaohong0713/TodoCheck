@@ -187,3 +187,30 @@ def test_deactivation_while_pressing_pet_keeps_panel(controller, monkeypatch):
     )
     controller._dismiss_deactivated_panel()
     assert controller.panel.isVisible()
+
+
+def test_existing_stale_startup_entry_is_shown_on_and_repaired(qapp, db, tmp_path):
+    from app.startup import LaunchAgentStartupManager
+
+    agents = tmp_path / "agents"
+    LaunchAgentStartupManager(agents, arguments=["/old/TodoCheck"]).set_enabled(True)
+    manager = LaunchAgentStartupManager(agents, arguments=["/new/TodoCheck"])
+    instance = AppController(
+        qapp,
+        database=db,
+        settings_store=SettingsStore(tmp_path / "settings.json"),
+        today_provider=lambda: TODAY,
+        now_provider=lambda: datetime(2026, 12, 1, 9, 0),
+        startup_manager=manager,
+        log_dir=tmp_path / "logs",
+    )
+    try:
+        assert instance.startup_action.isChecked()
+        assert manager._registered_arguments() == ["/new/TodoCheck"]
+        instance.startup_action.trigger()  # user turns it off
+        assert not manager.plist_path.exists()
+    finally:
+        instance.panel.close()
+        instance.pet.close()
+        instance.tray.hide()
+        instance.deleteLater()

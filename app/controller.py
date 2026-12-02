@@ -121,6 +121,8 @@ class AppController(QObject):
         self.startup_action.setCheckable(True)
         try:
             startup_enabled = self.startup_manager.is_enabled()
+            if startup_enabled and self.startup_manager.repair():
+                logger.info("Launch-at-login entry updated to this installation")
         except OSError:
             logger.warning("Cannot read launch-at-login state", exc_info=True)
             startup_enabled = self.settings.launch_at_startup

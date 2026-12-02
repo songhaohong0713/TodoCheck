@@ -9,10 +9,20 @@ from typing import Protocol
 
 
 class StartupBackend(Protocol):
+    """Launch-at-login registration.
+
+    ``is_enabled`` reports whether *a* TodoCheck entry exists, even one that
+    points at an older location (a recreated venv, a moved folder): such an
+    entry still launches something at login, so the menu must show it as on
+    and turning it off must remove it. ``repair`` rewrites an existing entry
+    to launch the current installation.
+    """
+
     supported: bool
 
     def is_enabled(self) -> bool: ...
     def set_enabled(self, enabled: bool) -> None: ...
+    def repair(self) -> bool: ...
 
 
 class RegistryAdapter(Protocol):
@@ -80,13 +90,21 @@ class StartupManager:
         self.command = command or startup_command()
 
     def is_enabled(self) -> bool:
-        return self.registry.read(self.RUN_KEY, self.VALUE_NAME) == self.command
+        return self.registry.read(self.RUN_KEY, self.VALUE_NAME) is not None
 
     def set_enabled(self, enabled: bool) -> None:
         if enabled:
             self.registry.write(self.RUN_KEY, self.VALUE_NAME, self.command)
         else:
             self.registry.delete(self.RUN_KEY, self.VALUE_NAME)
+
+    def repair(self) -> bool:
+        """Point an existing entry at this installation; True if rewritten."""
+        current = self.registry.read(self.RUN_KEY, self.VALUE_NAME)
+        if current is None or current == self.command:
+            return False
+        self.registry.write(self.RUN_KEY, self.VALUE_NAME, self.command)
+        return True
 
 
 class LaunchAgentStartupManager:
@@ -117,12 +135,25 @@ class LaunchAgentStartupManager:
         }
 
     def is_enabled(self) -> bool:
+        # Any plist under our label launches at login, whatever path it holds.
+        return self.plist_path.exists()
+
+    def _registered_arguments(self) -> list | None:
         try:
             with self.plist_path.open("rb") as handle:
                 data = plistlib.load(handle)
         except (OSError, plistlib.InvalidFileException, ValueError):
+            return None
+        return data.get("ProgramArguments") if isinstance(data, dict) else None
+
+    def repair(self) -> bool:
+        """Point an existing plist at this installation; True if rewritten."""
+        if not self.plist_path.exists():
             return False
-        return isinstance(data, dict) and data.get("ProgramArguments") == list(self.arguments)
+        if self._registered_arguments() == list(self.arguments):
+            return False
+        self.set_enabled(True)
+        return True
 
     def set_enabled(self, enabled: bool) -> None:
         if enabled:
@@ -145,6 +176,9 @@ class UnsupportedStartupManager:
 
     def set_enabled(self, enabled: bool) -> None:
         raise OSError("Launch at login is not supported on this platform")
+
+    def repair(self) -> bool:
+        return False
 
 
 def create_startup_manager() -> StartupBackend:
