@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import plistlib
+import shlex
 import sys
 from pathlib import Path
 from typing import Protocol
@@ -126,10 +127,24 @@ class LaunchAgentStartupManager:
     def plist_path(self) -> Path:
         return self.agents_dir / f"{self.LABEL}.plist"
 
+    def program_arguments(self) -> list[str]:
+        """Launch through a guard that removes this plist if the app is gone.
+
+        Deleting TodoCheck.app (dragging it to the Trash) does not remove the
+        LaunchAgent, so launchd would keep trying to start a missing program
+        at every login. The guard runs the app when it still exists and
+        otherwise deletes its own plist, leaving no trace after one login.
+        """
+        executable = shlex.quote(self.arguments[0])
+        command = " ".join(shlex.quote(argument) for argument in self.arguments)
+        plist = shlex.quote(str(self.plist_path))
+        script = f"if [ -e {executable} ]; then exec {command}; else rm -f {plist}; fi"
+        return ["/bin/sh", "-c", script]
+
     def _plist(self) -> dict:
         return {
             "Label": self.LABEL,
-            "ProgramArguments": list(self.arguments),
+            "ProgramArguments": self.program_arguments(),
             "RunAtLoad": True,
             "ProcessType": "Interactive",
         }
@@ -150,7 +165,7 @@ class LaunchAgentStartupManager:
         """Point an existing plist at this installation; True if rewritten."""
         if not self.plist_path.exists():
             return False
-        if self._registered_arguments() == list(self.arguments):
+        if self._registered_arguments() == self.program_arguments():
             return False
         self.set_enabled(True)
         return True

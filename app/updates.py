@@ -19,6 +19,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequ
 logger = logging.getLogger(__name__)
 
 RELEASES_API = "https://api.github.com/repos/songhaohong0713/TodoCheck/releases/latest"
+REPOSITORY_PATH = "/songhaohong0713/TodoCheck/"
 RELEASES_PAGE = "https://github.com/songhaohong0713/TodoCheck/releases/latest"
 FIRST_CHECK_DELAY_MS = 15_000
 CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -36,6 +37,26 @@ class Release:
 def parse_version(text: str) -> tuple[int, int, int] | None:
     match = _VERSION.match(text.strip())
     return tuple(int(part) for part in match.groups()) if match else None  # type: ignore[return-value]
+
+
+def is_trusted_release_url(url: object) -> bool:
+    """Only open pages of this repository on github.com.
+
+    The URL comes from a network response; anything else (other sites,
+    other repositories, non-https, embedded credentials or ports) is
+    replaced with the repository's release page.
+    """
+    if not isinstance(url, str):
+        return False
+    parsed = QUrl(url, QUrl.ParsingMode.StrictMode)
+    return (
+        parsed.isValid()
+        and parsed.scheme() == "https"
+        and parsed.host() == "github.com"
+        and parsed.port() == -1
+        and not parsed.userInfo()
+        and parsed.path().startswith(REPOSITORY_PATH)
+    )
 
 
 def newer_release(payload: bytes, current_version: str) -> Release | None:
@@ -56,7 +77,7 @@ def newer_release(payload: bytes, current_version: str) -> Release | None:
     url = data.get("html_url")
     return Release(
         version=".".join(str(part) for part in latest),
-        url=url if isinstance(url, str) and url.startswith("https://") else RELEASES_PAGE,
+        url=url if is_trusted_release_url(url) else RELEASES_PAGE,
     )
 
 

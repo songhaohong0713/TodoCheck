@@ -214,7 +214,7 @@ def test_existing_stale_startup_entry_is_shown_on_and_repaired(qapp, db, tmp_pat
     )
     try:
         assert instance.startup_action.isChecked()
-        assert manager._registered_arguments() == ["/new/TodoCheck"]
+        assert manager._registered_arguments() == manager.program_arguments()
         instance.startup_action.trigger()  # user turns it off
         assert not manager.plist_path.exists()
     finally:

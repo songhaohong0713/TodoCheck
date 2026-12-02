@@ -5,6 +5,7 @@ TodoCheck 是一个面向 Windows 的本地桌面待办工具。小鸡宠物常�
 ## 系统要求
 
 - Windows 10 或 Windows 11
+- macOS 13（Ventura）或更高版本，Apple 芯片（安装包）；从源码运行同样需要 macOS 13+
 - Python 3.10 或更高版本
 - 运行依赖仅为经过验收的 `PySide6==6.11.1`
 
@@ -74,7 +75,8 @@ python3.12 -m venv .venv
 安装包由 GitHub Actions 的 `Build` 工作流生成（`.github/workflows/build.yml`）：
 
 - **Windows**：`TodoCheck-<版本>-windows-setup.exe`，安装到当前用户目录，无需管理员权限；卸载会移除程序和开机启动项，保留 `%LOCALAPPDATA%\TodoCheck` 中的任务数据。
-- **macOS**：`TodoCheck-<版本>-macos-arm64.dmg`（Apple 芯片），打开后把 TodoCheck 拖到“应用程序”。安装包未签名，首次打开需在“系统设置 → 隐私与安全性”中点“仍要打开”。
+- **macOS**：`TodoCheck-<版本>-macos-arm64.dmg`（Apple 芯片，macOS 13+），打开后把 TodoCheck 拖到“应用程序”。安装包未签名，首次打开需在“系统设置 → 隐私与安全性”中点“仍要打开”。
+  - **卸载**：建议先在菜单中取消“开机启动”，再把 TodoCheck 拖到废纸篓。如果直接删除，开机启动项会在下次登录时发现程序已不存在并自动清理掉自己。任务数据保留在 `~/Library/Application Support/TodoCheck`，需要时可手动删除。
 
 发布新版本：
 

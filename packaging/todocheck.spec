@@ -80,6 +80,7 @@ if sys.platform == "darwin":
             # Menu-bar app: no Dock icon, no app menu.
             "LSUIElement": True,
             "NSHighResolutionCapable": True,
-            "LSMinimumSystemVersion": "11.0",
+            # PySide6 6.11 wheels are built for macOS 13+ (macosx_13_0 tag).
+            "LSMinimumSystemVersion": "13.0",
         },
     )

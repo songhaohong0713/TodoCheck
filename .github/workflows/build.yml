@@ -106,6 +106,7 @@ jobs:
         run: |
           plutil -extract LSUIElement raw dist/TodoCheck.app/Contents/Info.plist | grep -qx true
           plutil -extract CFBundleShortVersionString raw dist/TodoCheck.app/Contents/Info.plist | grep -qx "${{ steps.version.outputs.version }}"
+          plutil -extract LSMinimumSystemVersion raw dist/TodoCheck.app/Contents/Info.plist | grep -qx "13.0"
       - name: Build .dmg
         run: |
           mkdir -p dmg-root
