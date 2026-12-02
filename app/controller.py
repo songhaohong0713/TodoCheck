@@ -52,7 +52,12 @@ class AppController(QObject):
         self.app = app
         self.log_dir = log_dir or paths.log_dir()
         self.database = database or TodoDatabase()
-        self.settings_store = settings_store or SettingsStore(paths.settings_path())
+        if settings_store is None:
+            copied_from = paths.migrate_legacy_settings(paths.settings_path())
+            if copied_from is not None:
+                logger.info("Copied settings from earlier location %s", copied_from)
+            settings_store = SettingsStore(paths.settings_path())
+        self.settings_store = settings_store
         self.settings = self.settings_store.load()
         self.startup_manager = startup_manager or create_startup_manager()
         self._today_provider = today_provider or date.today

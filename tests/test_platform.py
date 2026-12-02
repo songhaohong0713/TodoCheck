@@ -32,7 +32,7 @@ def test_windows_data_dir_keeps_historical_location(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     assert paths.data_dir() == tmp_path / "TodoCheck"
     assert paths.database_path() == tmp_path / "TodoCheck" / "todo.db"
-    assert paths.legacy_database_path() == tmp_path / "DailyTodo" / "todo.db"
+    assert paths.legacy_database_paths()[0] == tmp_path / "DailyTodo" / "todo.db"
 
 
 def test_macos_data_dir_uses_application_support(monkeypatch, tmp_path):
@@ -40,7 +40,7 @@ def test_macos_data_dir_uses_application_support(monkeypatch, tmp_path):
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
     assert paths.data_dir() == tmp_path / "Library" / "Application Support" / "TodoCheck"
-    assert paths.legacy_database_path() is None
+    assert paths.legacy_database_paths() == [tmp_path / ".todocheck" / "todo.db"]
 
 
 def test_windows_startup_round_trip():
@@ -125,3 +125,47 @@ def test_startup_command_quotes_every_argument():
     command = startup_command()
     assert command.startswith('"') and command.endswith('"')
     assert command.endswith('main.py"')
+
+
+@pytest.fixture
+def mac_home(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
+    return tmp_path
+
+
+def test_macos_copies_database_from_old_dotdir(mac_home):
+    from datetime import date
+
+    from app.database import TodoDatabase
+
+    old = TodoDatabase(mac_home / ".todocheck" / "todo.db")
+    old.add("旧电脑上的任务", date(2026, 11, 30))
+
+    db = TodoDatabase()
+    assert db.path == mac_home / "Library" / "Application Support" / "TodoCheck" / "todo.db"
+    assert [t.title for t in db.list_for_date(date(2026, 11, 30))] == ["旧电脑上的任务"]
+    assert (mac_home / ".todocheck" / "todo.db").exists()  # original kept
+
+
+def test_existing_new_database_is_not_overwritten(mac_home):
+    from datetime import date
+
+    from app.database import TodoDatabase
+
+    TodoDatabase().add("新", date(2026, 12, 1))  # new location already in use
+    TodoDatabase(mac_home / ".todocheck" / "todo.db").add("旧", date(2026, 11, 30))
+    again = TodoDatabase()
+    assert [t.title for t in again.list_for_date(date(2026, 12, 1))] == ["新"]
+    assert again.list_for_date(date(2026, 11, 30)) == []
+
+
+def test_settings_are_copied_once_from_old_dotdir(mac_home):
+    old = mac_home / ".todocheck" / "settings.json"
+    old.parent.mkdir(parents=True)
+    old.write_text('{"pet_x": 10, "pet_y": 20}', encoding="utf-8")
+    target = paths.settings_path()
+    assert paths.migrate_legacy_settings(target) == old
+    assert target.read_text(encoding="utf-8") == old.read_text(encoding="utf-8")
+    assert paths.migrate_legacy_settings(target) is None

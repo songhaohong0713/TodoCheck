@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -28,12 +29,44 @@ def data_dir() -> Path:
     return Path.home() / ".todocheck"
 
 
-def legacy_database_path() -> Path | None:
-    """Return the pre-rename DailyTodo database location, if one could exist."""
+LEGACY_HOME_DIR_NAME = ".todocheck"
+
+
+def legacy_data_dirs() -> list[Path]:
+    """Earlier data directories to migrate from, in order of preference.
+
+    - ``%LOCALAPPDATA%\\DailyTodo``: the app's name before TodoCheck
+      (Windows; kept first so existing Windows upgrades behave as before).
+    - ``~/.todocheck``: used by builds before per-platform locations
+      (macOS and Linux now use Application Support / XDG directories).
+    """
+    current = data_dir()
+    candidates = []
     local_app_data = os.getenv("LOCALAPPDATA")
-    if not local_app_data:
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "DailyTodo")
+    candidates.append(Path.home() / LEGACY_HOME_DIR_NAME)
+    return [candidate for candidate in candidates if candidate != current]
+
+
+def legacy_database_paths() -> list[Path]:
+    return [directory / "todo.db" for directory in legacy_data_dirs()]
+
+
+def legacy_settings_paths() -> list[Path]:
+    return [directory / "settings.json" for directory in legacy_data_dirs()]
+
+
+def migrate_legacy_settings(target: Path) -> Path | None:
+    """Copy settings from an earlier location when ``target`` has none yet."""
+    if target.exists():
         return None
-    return Path(local_app_data) / "DailyTodo" / "todo.db"
+    for legacy in legacy_settings_paths():
+        if legacy.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(legacy, target)
+            return legacy
+    return None
 
 
 def database_path() -> Path:

@@ -73,10 +73,14 @@ class TodoDatabase:
         return paths.database_path()
 
     def _copy_legacy_database(self) -> None:
-        legacy_path = paths.legacy_database_path()
-        if legacy_path is None or self.path.exists():
+        if self.path.exists():
             return
-        if legacy_path.exists():
+        legacy_path = next(
+            (candidate for candidate in paths.legacy_database_paths() if candidate.is_file()),
+            None,
+        )
+        if legacy_path is not None:
+            logger.info("Copying database from earlier location %s", legacy_path)
             temporary_file = tempfile.NamedTemporaryFile(
                 dir=self.path.parent,
                 prefix=f"{self.path.name}.migration-",
