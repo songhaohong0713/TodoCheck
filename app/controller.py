@@ -30,6 +30,7 @@ RESOURCE_ROOT = Path(__file__).resolve().parent / "resources"
 # Focus loss this soon after the panel opens is a window-system artefact
 # (seen on macOS), not the user clicking elsewhere.
 PANEL_DEACTIVATION_GRACE_SECONDS = 0.5
+DAY_CHECK_INTERVAL_MS = 60_000
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,12 @@ class AppController(QObject):
         self.midnight_timer = QTimer(self)
         self.midnight_timer.setSingleShot(True)
         self.midnight_timer.timeout.connect(self.refresh_for_new_day)
+        # Timers can fire late or not at all across sleep/hibernate (a laptop
+        # closed overnight), so also poll the date cheaply once a minute.
+        self.day_check_timer = QTimer(self)
+        self.day_check_timer.setInterval(DAY_CHECK_INTERVAL_MS)
+        self.day_check_timer.timeout.connect(self._check_day_rollover)
+        self._current_day = self._today_provider()
         self.celebrate_timer = QTimer(self)
         self.celebrate_timer.setSingleShot(True)
         self.celebrate_timer.setInterval(1200)
@@ -169,6 +176,8 @@ class AppController(QObject):
             logger.warning("Cannot purge expired deletions", exc_info=True)
         self._update_pet_attention()
         self._schedule_midnight_refresh()
+        self._current_day = self._today_provider()
+        self.day_check_timer.start()
         if self.database.recovery_backup is not None:
             logger.warning("Corrupt database moved to %s", self.database.recovery_backup)
             self.tray.showMessage(
@@ -223,6 +232,7 @@ class AppController(QObject):
             self.pet.raise_()
 
     def refresh_for_new_day(self) -> None:
+        self._current_day = self._today_provider()
         self.panel.refresh_for_new_day()
         self._update_pet_attention()
         self._schedule_midnight_refresh()
@@ -242,6 +252,7 @@ class AppController(QObject):
         crash_reporter.notifier = None
         self.panel.finalize_pending_actions()
         self.midnight_timer.stop()
+        self.day_check_timer.stop()
         self.celebrate_timer.stop()
         self.app.removeEventFilter(self)
         self.panel.close()
@@ -395,6 +406,13 @@ class AppController(QObject):
         self.pet.set_attention_visible(unfinished)
         if not self.celebrate_timer.isActive():
             self.pet.set_state("attention" if unfinished else "idle")
+
+    def _check_day_rollover(self) -> None:
+        """Catch a missed midnight (sleep, clock change) and move to the new day."""
+        today = self._today_provider()
+        if today != self._current_day:
+            logger.info("Date changed from %s to %s; refreshing", self._current_day, today)
+            self.refresh_for_new_day()
 
     def _schedule_midnight_refresh(self) -> None:
         now = self._now_provider()

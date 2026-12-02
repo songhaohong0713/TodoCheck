@@ -24,6 +24,7 @@ def controller(qapp, db, tmp_path):
     )
     yield instance
     instance.midnight_timer.stop()
+    instance.day_check_timer.stop()
     instance.celebrate_timer.stop()
     qapp.removeEventFilter(instance)
     instance.panel.close()
