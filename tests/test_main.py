@@ -53,3 +53,29 @@ def test_successful_hand_off_writes_activated(tmp_path):
 
 def test_unwritable_status_file_is_not_fatal(tmp_path):
     main.write_status(tmp_path / "missing-dir" / "status", main.STATUS_STARTED)
+
+
+def test_smoke_test_checks_pass_for_a_healthy_app(qapp, db, tmp_path):
+    from datetime import date
+
+    from app.controller import AppController
+    from app.settings import SettingsStore
+    from app.startup import UnsupportedStartupManager
+
+    controller = AppController(
+        qapp,
+        database=db,
+        settings_store=SettingsStore(tmp_path / "settings.json"),
+        today_provider=lambda: date(2026, 12, 2),
+        startup_manager=UnsupportedStartupManager(),
+        log_dir=tmp_path / "logs",
+    )
+    try:
+        assert main.smoke_test_problems(controller) == []
+        controller._pet_pack_warning = "frames missing"
+        assert main.smoke_test_problems(controller) == ["pet pack: frames missing"]
+    finally:
+        controller.panel.close()
+        controller.pet.close()
+        controller.tray.hide()
+        controller.deleteLater()

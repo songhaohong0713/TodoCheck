@@ -5,9 +5,10 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from app import paths
+from app import __version__, paths
 from app.controller import AppController
 from app.diagnostics import setup_logging
 from app.macos import hide_dock_icon
@@ -29,6 +30,24 @@ STATUS_FILE_FLAG = "--status-file"
 STATUS_STARTED = "started"
 STATUS_ACTIVATED = "activated"
 STATUS_ACTIVATION_FAILED = "activation-failed"
+
+# ``--smoke-test`` starts the full app, checks that bundled resources loaded
+# and exits on its own; packaging CI runs it against the frozen build.
+SMOKE_TEST_FLAG = "--smoke-test"
+EXIT_SMOKE_TEST_FAILED = 3
+
+
+def smoke_test_problems(controller: AppController) -> list[str]:
+    problems = []
+    if controller._pet_pack_warning:
+        problems.append(f"pet pack: {controller._pet_pack_warning}")
+    if not controller.pet._frames or controller.pet._frames[0].isNull():
+        problems.append("pet frames did not load")
+    if controller.tray.icon().isNull():
+        problems.append("tray icon did not load")
+    if controller.panel.calendar_button.icon().isNull():
+        problems.append("UI icons did not load")
+    return problems
 
 
 def status_file_from(argv: list[str]) -> Path | None:
@@ -80,6 +99,7 @@ def main() -> int:
     app.setOrganizationName("TodoCheck")
     app.setQuitOnLastWindowClosed(False)
     status_file = status_file_from(sys.argv)
+    smoke_test = SMOKE_TEST_FLAG in sys.argv
     # Set up logging first so second launches and activation-server
     # failures are recorded too.
     setup_logging(paths.log_dir())
@@ -93,11 +113,24 @@ def main() -> int:
     controller = AppController(app)
     instance.activation_requested.connect(controller.show_today)
     controller.start()
+    logger.info("TodoCheck %s started", __version__)
     write_status(status_file, STATUS_STARTED)
+    smoke_result: list[int] = []
+    if smoke_test:
+        def finish_smoke_test() -> None:
+            problems = smoke_test_problems(controller)
+            for problem in problems:
+                print(f"smoke test: {problem}", flush=True)
+            print(f"TodoCheck {__version__} smoke test {'FAILED' if problems else 'OK'}", flush=True)
+            smoke_result.append(EXIT_SMOKE_TEST_FAILED if problems else EXIT_OK)
+            controller.shutdown()  # quits the event loop
+
+        QTimer.singleShot(1000, finish_smoke_test)
     try:
-        return app.exec()
+        code = app.exec()
     finally:
         instance.release()
+    return smoke_result[0] if smoke_result else code
 
 
 if __name__ == "__main__":

@@ -68,6 +68,21 @@ python3.12 -m venv .venv
 - 退出请使用托盘或右键菜单中的“退出 TodoCheck”。
 - 同一用户只会运行一个 TodoCheck；重复启动会唤起已在运行的实例并打开今日面板。
 
+## 打包与发布
+
+安装包由 GitHub Actions 的 `Build` 工作流生成（`.github/workflows/build.yml`）：
+
+- **Windows**：`TodoCheck-<版本>-windows-setup.exe`，安装到当前用户目录，无需管理员权限；卸载会移除程序和开机启动项，保留 `%LOCALAPPDATA%\TodoCheck` 中的任务数据。
+- **macOS**：`TodoCheck-<版本>-macos-arm64.dmg`（Apple 芯片），打开后把 TodoCheck 拖到“应用程序”。安装包未签名，首次打开需在“系统设置 → 隐私与安全性”中点“仍要打开”。
+
+发布新版本：
+
+1. 修改 `app/__init__.py` 中的 `__version__`（例如 `0.3.0`）并合并到主分支。
+2. 推送同名标签：`git tag v0.3.0 && git push origin v0.3.0`。
+3. 工作流会构建两个安装包、对打包后的程序做启动冒烟测试，并创建 GitHub Release。标签与 `__version__` 不一致时构建会失败。
+
+本地打包：`pip install -r requirements-dev.txt` 后执行 `pyinstaller packaging/todocheck.spec --noconfirm`，产物在 `dist/`。
+
 ## 开发与测试
 
 ```powershell

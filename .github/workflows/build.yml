@@ -1,0 +1,136 @@
+name: Build
+
+# Builds the Windows installer and the macOS .dmg.
+# - Tags like v0.2.0 build and publish a GitHub Release with both files.
+# - Changes to packaging files on any branch build them as workflow
+#   artifacts (no release), so the pipeline can be checked before tagging.
+# - "Run workflow" in the Actions tab builds on demand.
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    # Path filters apply to branch pushes only; tag pushes always build.
+    paths:
+      - "packaging/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYINSTALLER_VERSION: "6.22.3"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install build dependencies
+        run: python -m pip install -r requirements.txt "pyinstaller==${{ env.PYINSTALLER_VERSION }}"
+      - name: Read version
+        id: version
+        shell: bash
+        run: echo "version=$(python -c 'import re;print(re.search(r"__version__ = \"([^\"]+)\"", open("app/__init__.py", encoding="utf-8").read()).group(1))')" >> "$GITHUB_OUTPUT"
+      - name: Check tag matches version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: test "${GITHUB_REF_NAME#v}" = "${{ steps.version.outputs.version }}"
+      - name: Build with PyInstaller
+        run: pyinstaller packaging/todocheck.spec --noconfirm
+      - name: Smoke test the frozen app
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "smoke-data"
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $p = Start-Process -FilePath "dist\TodoCheck\TodoCheck.exe" -ArgumentList "--smoke-test" -Wait -PassThru
+          Get-Content (Join-Path $env:LOCALAPPDATA "TodoCheck\logs\todocheck.log") -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "smoke test failed with exit code $($p.ExitCode)" }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" packaging\windows\TodoCheck.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TodoCheck-windows
+          path: dist/TodoCheck-*-windows-setup.exe
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install build dependencies
+        # Pillow lets PyInstaller turn chick.png into the .icns app icon.
+        run: python -m pip install -r requirements.txt "pyinstaller==${{ env.PYINSTALLER_VERSION }}" pillow==11.3.0
+      - name: Read version
+        id: version
+        run: echo "version=$(python -c 'import re;print(re.search(r"__version__ = \"([^\"]+)\"", open("app/__init__.py", encoding="utf-8").read()).group(1))')" >> "$GITHUB_OUTPUT"
+      - name: Check tag matches version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "${GITHUB_REF_NAME#v}" = "${{ steps.version.outputs.version }}"
+      - name: Build with PyInstaller
+        run: pyinstaller packaging/todocheck.spec --noconfirm
+      - name: Smoke test the frozen app
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export HOME="$RUNNER_TEMP/smoke-home"
+          mkdir -p "$HOME"
+          set +e
+          dist/TodoCheck.app/Contents/MacOS/TodoCheck --smoke-test
+          code=$?
+          set -e
+          cat "$HOME/Library/Application Support/TodoCheck/logs/todocheck.log" || true
+          test "$code" -eq 0
+      - name: Check bundle metadata
+        run: |
+          plutil -extract LSUIElement raw dist/TodoCheck.app/Contents/Info.plist | grep -qx true
+          plutil -extract CFBundleShortVersionString raw dist/TodoCheck.app/Contents/Info.plist | grep -qx "${{ steps.version.outputs.version }}"
+      - name: Build .dmg
+        run: |
+          mkdir -p dmg-root
+          cp -R dist/TodoCheck.app dmg-root/
+          ln -s /Applications dmg-root/Applications
+          hdiutil create -volname TodoCheck -srcfolder dmg-root -ov -format UDZO \
+            "dist/TodoCheck-${{ steps.version.outputs.version }}-macos-$(uname -m).dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TodoCheck-macos
+          path: dist/TodoCheck-*-macos-*.dmg
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

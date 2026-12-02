@@ -1,6 +1,7 @@
 """TodoCheck application package."""
 
-from app.controller import AppController
+__version__ = "0.2.0"
 
-__all__ = ["AppController"]
+from app.controller import AppController  # noqa: E402
 
+__all__ = ["AppController", "__version__"]
