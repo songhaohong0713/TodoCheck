@@ -52,6 +52,10 @@ class PetWindow(QWidget):
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
+            # The OS drop shadow is computed from the window's shape once and
+            # not refreshed when animation frames change, leaving a bright
+            # ghost of the previous frame on macOS. Pixel art needs no shadow.
+            | Qt.WindowType.NoDropShadowWindowHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         # macOS hides Qt::Tool windows whenever the app is inactive; the pet

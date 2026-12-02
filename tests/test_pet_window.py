@@ -101,3 +101,7 @@ def test_attention_artwork_replaces_status_dot(pet):
     pet.set_attention_visible(True)
     corner = pet.grab().toImage().pixelColor(pet.width() - 11, 11)
     assert corner.alpha() == 0  # no red dot painted over the artwork
+
+
+def test_pet_window_has_no_system_drop_shadow(pet):
+    assert pet.windowFlags() & Qt.WindowType.NoDropShadowWindowHint
