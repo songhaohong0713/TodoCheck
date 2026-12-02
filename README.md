@@ -34,17 +34,19 @@ python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-之后双击 `start.command` 启动（首次可能需要在“系统设置 → 隐私与安全性”中允许运行）。TodoCheck 以菜单栏应用运行：不显示程序坞图标，点击菜单栏的小鸡图标打开菜单。数据位于 `~/Library/Application Support/TodoCheck`，开机启动通过当前用户的 LaunchAgent 实现。
+之后双击 `start.command` 启动（首次可能需要在“系统设置 → 隐私与安全性”中允许运行）。TodoCheck 以菜单栏应用运行：不显示程序坞图标，点击菜单栏的小鸡图标打开菜单。数据、日志和开机启动的位置见下文。
 
 ## 数据、迁移与备份
 
-数据库默认位于：
+数据库、设置和日志都放在同一个数据目录：
 
-```text
-%LOCALAPPDATA%\TodoCheck\todo.db
-```
+| 系统 | 数据目录 |
+|---|---|
+| Windows | `%LOCALAPPDATA%\TodoCheck` |
+| macOS | `~/Library/Application Support/TodoCheck` |
+| Linux | `$XDG_DATA_HOME/TodoCheck`，未设置时为 `~/.todocheck` |
 
-无需任何数据库配置。升级时，如发现旧版 `%LOCALAPPDATA%\DailyTodo\todo.db` 且新位置尚无数据库，TodoCheck 会复制旧数据，保留已有任务。若数据库损坏，原文件会在同一目录重命名为带时间戳的 `todo.corrupt-*.db` 备份，并通过托盘消息告知备份位置。
+数据库文件为数据目录下的 `todo.db`，无需任何数据库配置。升级时，如新位置尚无数据库，TodoCheck 会从旧位置复制数据（旧文件保留不动）：Windows 为旧版 `%LOCALAPPDATA%\DailyTodo`，macOS / Linux 为早期版本使用的 `~/.todocheck`；设置文件同样会复制。若数据库损坏，原文件会在同一目录重命名为带时间戳的 `todo.corrupt-*.db` 备份，并通过托盘消息告知备份位置。
 
 数据库结构带版本号。新版本首次打开旧数据库时，会先在同一目录生成 `todo.backup-v<旧版本>-<时间>.db` 备份再升级（保留最近 3 份）。
 
@@ -52,7 +54,7 @@ python3.12 -m venv .venv
 
 ## 日志与问题反馈
 
-运行日志位于 `%LOCALAPPDATA%\TodoCheck\logs\todocheck.log`（按 1 MB 滚动，保留 3 份）。程序出现未处理的错误时会记录到日志并弹出托盘提示。反馈问题时，可从托盘菜单选择“打开日志目录”，附上日志文件。
+运行日志位于数据目录下的 `logs/todocheck.log`（Windows：`%LOCALAPPDATA%\TodoCheck\logs`，macOS：`~/Library/Application Support/TodoCheck/logs`），按 1 MB 滚动，保留 3 份。程序出现未处理的错误时会记录到日志并弹出托盘提示。反馈问题时，可从托盘菜单选择“打开日志目录”，附上日志文件。
 
 ## 使用说明
 
@@ -62,7 +64,7 @@ python3.12 -m venv .venv
 - 历史日期只读，未来日期不可选择。
 - 点击小鸡打开或收起任务面板；右键小鸡或托盘图标可使用相关菜单。
 - 隐藏桌面宠物后，可从系统托盘选择“恢复桌面宠物”。
-- “开机启动”默认关闭，可在右键菜单中切换；该设置仅写入当前 Windows 用户的启动项。
+- “开机启动”默认关闭，可在右键菜单中切换，只对当前用户生效：Windows 写入当前用户的启动项（`HKCU\...\Run`），macOS 写入 `~/Library/LaunchAgents/app.todocheck.TodoCheck.plist`。如果移动了项目目录或重建了虚拟环境，下次启动时启动项会自动更新为新路径；取消勾选会删除该启动项。
 - 退出请使用托盘或右键菜单中的“退出 TodoCheck”。
 - 同一用户只会运行一个 TodoCheck；重复启动会唤起已在运行的实例并打开今日面板。
 

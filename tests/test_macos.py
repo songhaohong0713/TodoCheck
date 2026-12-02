@@ -58,3 +58,4 @@ def test_activate_app_runs_on_macos(qapp):
 @pytest.mark.skipif(sys.platform == "darwin", reason="non-macOS behaviour")
 def test_activate_app_is_a_no_op_elsewhere():
     assert macos.activate_app() is False
+

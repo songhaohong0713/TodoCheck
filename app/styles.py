@@ -37,7 +37,7 @@ UNDO_TEXT = "#FFF3D9"
 UNDO_BUTTON = "#9C6E44"
 BODY_FONT_SIZE = 16
 HEADING_FONT_SIZE = 23
-TODOCHECK_UI_COPY = "今日任务日历输入任务添加任务已删除删除撤销历史未完成今日创建当日任务未完成已完成…"
+TODOCHECK_UI_COPY = "今日任务日历输入任务添加任务已删除删除撤销历史任务今日计划当日任务未完成已完成…"
 
 
 @lru_cache(maxsize=1)

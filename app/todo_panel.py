@@ -237,7 +237,7 @@ class TodoPanel(QWidget):
                 )
                 sections = (
                     ("historical_unfinished", "历史任务", groups.historical_unfinished, False, True),
-                    ("today_created", "今日创建", groups.today_created, False, False),
+                    ("today_created", "今日计划", groups.today_created, False, False),
                 )
             else:
                 sections = (

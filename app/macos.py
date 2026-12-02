@@ -111,6 +111,9 @@ def menu_bar_icon(source: Path, size: int = 18) -> QIcon:
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
         painter.fillRect(silhouette.rect(), QColor("black"))
         painter.end()
+        # Mark the 2x image as such so Retina menu bars use it at full
+        # sharpness instead of upscaling the 1x one.
+        silhouette.setDevicePixelRatio(scale)
         icon.addPixmap(silhouette)
     icon.setIsMask(True)
     return icon

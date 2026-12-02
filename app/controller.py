@@ -346,6 +346,8 @@ class AppController(QObject):
 
     def _tasks_changed(self) -> None:
         unfinished = self._has_unfinished_tasks()
+        if unfinished is None:
+            return
         self._had_unfinished = unfinished
         if unfinished and self.celebrate_timer.isActive():
             self.celebrate_timer.stop()
@@ -354,6 +356,8 @@ class AppController(QObject):
     def _completion_changed(self, todo_id: int, completed: bool) -> None:
         del todo_id, completed
         unfinished = self._has_unfinished_tasks()
+        if unfinished is None:
+            return
         celebrate = self._had_unfinished is True and not unfinished
         self._had_unfinished = unfinished
         if celebrate:
@@ -365,21 +369,27 @@ class AppController(QObject):
 
     def _update_pet_attention(self) -> None:
         unfinished = self._has_unfinished_tasks()
+        if unfinished is None:
+            return
         self._had_unfinished = unfinished
         self._apply_pet_attention(unfinished)
 
-    def _has_unfinished_tasks(self) -> bool:
+    def _has_unfinished_tasks(self) -> bool | None:
         """Only today's open tasks drive the pet's attention and celebration.
 
         Older carry-over tasks are shown in the panel but deliberately ignored
         here; otherwise one stale task keeps the red dot on forever and the
         "all done" celebration can never happen.
+
+        Returns None when the database cannot be read: callers then keep the
+        pet as it is rather than treating the failure as "all done" (which
+        would clear the attention state and could even trigger a celebration).
         """
         try:
             return self.database.has_unfinished_on(self._today_provider())
         except sqlite3.Error:
             logger.warning("Cannot read today's task state", exc_info=True)
-            return False
+            return None
 
     def _apply_pet_attention(self, unfinished: bool) -> None:
         self.pet.set_attention_visible(unfinished)

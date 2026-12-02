@@ -225,3 +225,21 @@ def test_show_today_brings_an_open_panel_to_front(controller, monkeypatch):
     controller.show_today()
     assert controller.panel.isVisible()
     assert raised and activated
+
+
+def test_database_read_failure_keeps_pet_state_and_never_celebrates(controller, db, monkeypatch):
+    import sqlite3
+
+    db.add("今天的事", TODAY)
+    controller.start()
+    assert controller.pet.state == "attention"
+
+    def broken(_day):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(db, "has_unfinished_on", broken)
+    controller._completion_changed(1, True)
+    controller._tasks_changed()
+    assert controller.pet.state == "attention"
+    assert controller.pet.attention_visible
+    assert not controller.celebrate_timer.isActive()
