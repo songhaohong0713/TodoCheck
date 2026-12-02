@@ -123,3 +123,67 @@ def test_opening_panel_activates_app_on_macos(controller, monkeypatch):
     assert calls == [True]
     controller.toggle_panel()
     assert calls == [True]  # closing does not re-activate
+
+
+def _click_window(window, pos, *, press_only=False):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+    if not press_only:
+        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+
+
+def test_clicking_pet_again_closes_panel(controller, qapp):
+    controller.start()
+    controller._monotonic = lambda: 1000.0
+    pet_window = controller.pet.windowHandle()
+    center = QPoint(controller.pet.width() // 2, controller.pet.height() // 2)
+
+    _click_window(pet_window, center)
+    qapp.processEvents()
+    assert controller.panel.isVisible()
+
+    controller._monotonic = lambda: 2000.0
+    _click_window(pet_window, center, press_only=True)
+    qapp.processEvents()
+    assert controller.panel.isVisible(), "pressing the pet must not outside-dismiss"
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    QTest.mouseRelease(pet_window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center)
+    qapp.processEvents()
+    assert not controller.panel.isVisible()
+
+
+def test_clicking_another_window_still_dismisses_panel(controller, qapp):
+    from PySide6.QtWidgets import QWidget
+
+    controller.start()
+    controller._monotonic = lambda: 1000.0
+    controller.toggle_panel()
+    controller._monotonic = lambda: 2000.0
+    other = QWidget()
+    other.setGeometry(1200, 50, 100, 100)
+    other.show()
+    qapp.processEvents()
+    try:
+        _click_window(other.windowHandle(), QPoint(10, 10))
+        qapp.processEvents()
+        assert not controller.panel.isVisible()
+    finally:
+        other.close()
+        other.deleteLater()
+
+
+def test_deactivation_while_pressing_pet_keeps_panel(controller, monkeypatch):
+    controller._monotonic = lambda: 1000.0
+    controller.toggle_panel()
+    controller._monotonic = lambda: 2000.0
+    controller.pet.show()
+    monkeypatch.setattr(controller.app, "activeWindow", lambda: None)
+    monkeypatch.setattr(
+        "app.controller.QCursor.pos", lambda: controller.pet.frameGeometry().center()
+    )
+    controller._dismiss_deactivated_panel()
+    assert controller.panel.isVisible()

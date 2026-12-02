@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QTimer, QUrl
-from PySide6.QtGui import QAction, QCursor, QDesktopServices, QIcon
+from PySide6.QtGui import QAction, QCursor, QDesktopServices, QIcon, QWindow
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from app import paths
@@ -239,23 +239,38 @@ class AppController(QObject):
         # This filter sees every event in the application: bail out cheaply first.
         if event.type() != QEvent.Type.MouseButtonPress or not self.panel.isVisible():
             return super().eventFilter(watched, event)
-        event_from_pet = watched is self.pet or (
-            isinstance(watched, QWidget) and self.pet.isAncestorOf(watched)
-        )
-        if not event_from_pet:
+        if not self._belongs_to_pet(watched):
             global_pos = getattr(event, "globalPosition", lambda: QCursor.pos())().toPoint()
             if not self.panel.frameGeometry().contains(global_pos):
                 if self.panel.request_outside_dismissal():
                     logger.info("Panel dismissed: click outside on %r", watched)
         return super().eventFilter(watched, event)
 
+    def _belongs_to_pet(self, target: QObject | None) -> bool:
+        """Whether ``target`` is the pet widget, a child of it, or its native window.
+
+        Mouse events reach the application filter twice: first addressed to
+        the top-level QWindow, then to the widget. Both must count as the pet,
+        otherwise pressing the pet "outside-dismisses" the panel and the
+        following release (a pet click) immediately reopens it.
+        """
+        if target is None:
+            return False
+        if isinstance(target, QWindow):
+            return target is self.pet.windowHandle()
+        return target is self.pet or (
+            isinstance(target, QWidget) and self.pet.isAncestorOf(target)
+        )
+
     def _dismiss_deactivated_panel(self) -> None:
         if not self.panel.isVisible():
             return
         active = self.app.activeWindow()
-        if active is self.pet or (
-            isinstance(active, QWidget) and self.pet.isAncestorOf(active)
-        ):
+        if self._belongs_to_pet(active):
+            return
+        if self.pet.isVisible() and self.pet.frameGeometry().contains(QCursor.pos()):
+            # Focus moved because the pet itself is being clicked; its click
+            # handler toggles the panel, so dismissing here would reopen it.
             return
         if (
             self._panel_shown_at is not None
