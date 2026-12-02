@@ -59,7 +59,10 @@ def test_launch_agent_round_trip(tmp_path):
     manager.set_enabled(True)
     with manager.plist_path.open("rb") as handle:
         data = plistlib.load(handle)
-    assert data["ProgramArguments"] == ["/app/TodoCheck"]
+    assert data["ProgramArguments"] == manager.program_arguments()
+    assert data["ProgramArguments"][:2] == ["/bin/sh", "-c"]
+    assert "'/app/TodoCheck'" not in data["ProgramArguments"][2]  # plain paths need no quotes
+    assert "/app/TodoCheck" in data["ProgramArguments"][2]
     assert data["RunAtLoad"] is True
     assert manager.is_enabled()
     manager.set_enabled(False)
@@ -80,7 +83,7 @@ def test_launch_agent_repair_points_entry_at_current_install(tmp_path):
     manager = LaunchAgentStartupManager(tmp_path, arguments=["/new/TodoCheck"])
     assert manager.repair() is True
     with manager.plist_path.open("rb") as handle:
-        assert plistlib.load(handle)["ProgramArguments"] == ["/new/TodoCheck"]
+        assert plistlib.load(handle)["ProgramArguments"] == manager.program_arguments()
     assert manager.repair() is False
 
 
@@ -96,7 +99,7 @@ def test_unreadable_launch_agent_still_counts_as_enabled(tmp_path):
     manager.plist_path.write_bytes(b"not a plist")
     assert manager.is_enabled()
     assert manager.repair() is True
-    assert manager._registered_arguments() == ["/new/TodoCheck"]
+    assert manager._registered_arguments() == manager.program_arguments()
 
 
 def test_stale_windows_entry_counts_as_enabled_and_is_repaired():
@@ -169,3 +172,46 @@ def test_settings_are_copied_once_from_old_dotdir(mac_home):
     assert paths.migrate_legacy_settings(target) == old
     assert target.read_text(encoding="utf-8") == old.read_text(encoding="utf-8")
     assert paths.migrate_legacy_settings(target) is None
+
+
+def _run_guard(manager):
+    import subprocess
+
+    arguments = manager.program_arguments()
+    return subprocess.run(arguments, capture_output=True, text=True, timeout=10)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the LaunchAgent guard is a POSIX shell script")
+def test_launch_agent_guard_runs_the_app_when_present(tmp_path):
+    app = tmp_path / "My Apps" / "TodoCheck"  # path with a space
+    app.parent.mkdir()
+    marker = tmp_path / "launched"
+    app.write_text(f"#!/bin/sh\necho \"$1\" > '{marker}'\n")
+    app.chmod(0o755)
+    manager = LaunchAgentStartupManager(tmp_path / "agents", arguments=[str(app), "it's main.py"])
+    manager.set_enabled(True)
+    result = _run_guard(manager)
+    assert result.returncode == 0, result.stderr
+    assert marker.read_text().strip() == "it's main.py"
+    assert manager.plist_path.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the LaunchAgent guard is a POSIX shell script")
+def test_launch_agent_guard_removes_itself_when_app_was_deleted(tmp_path):
+    manager = LaunchAgentStartupManager(
+        tmp_path / "agents", arguments=[str(tmp_path / "Trash" / "TodoCheck.app" / "TodoCheck")]
+    )
+    manager.set_enabled(True)
+    assert manager.plist_path.exists()
+    result = _run_guard(manager)
+    assert result.returncode == 0, result.stderr
+    assert not manager.plist_path.exists()
+
+
+def test_old_style_launch_agent_is_upgraded_to_the_guard(tmp_path):
+    manager = LaunchAgentStartupManager(tmp_path, arguments=["/app/TodoCheck"])
+    tmp_path.mkdir(exist_ok=True)
+    with manager.plist_path.open("wb") as handle:
+        plistlib.dump({"Label": manager.LABEL, "ProgramArguments": ["/app/TodoCheck"]}, handle)
+    assert manager.repair() is True
+    assert manager._registered_arguments() == manager.program_arguments()

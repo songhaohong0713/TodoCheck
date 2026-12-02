@@ -11,6 +11,13 @@ from app.startup import UnsupportedStartupManager
 from app.task_service import TaskService
 
 TODAY = date(2026, 12, 1)
+
+
+def _onboarded_store(tmp_path):
+    """Settings for a returning user, so onboarding does not open the panel."""
+    path = tmp_path / "settings.json"
+    path.write_text('{"onboarding_done": true}', encoding="utf-8")
+    return SettingsStore(path)
 NOW = datetime(2026, 12, 1, 9, 0)
 LAST_WEEK = TODAY - timedelta(days=7)
 
@@ -20,7 +27,7 @@ def controller(qapp, db, tmp_path):
     instance = AppController(
         qapp,
         database=db,
-        settings_store=SettingsStore(tmp_path / "settings.json"),
+        settings_store=_onboarded_store(tmp_path),
         today_provider=lambda: TODAY,
         now_provider=lambda: NOW,
         startup_manager=UnsupportedStartupManager(),
@@ -28,6 +35,7 @@ def controller(qapp, db, tmp_path):
     )
     yield instance
     instance.midnight_timer.stop()
+    instance.day_check_timer.stop()
     instance.celebrate_timer.stop()
     instance.panel.undo_timer.stop()
     qapp.removeEventFilter(instance)
@@ -150,3 +158,41 @@ def test_completing_old_task_does_not_celebrate(controller, db):
     controller.panel.show_today()
     _row(controller.panel, old_id).checkbox.setChecked(True)
     assert controller.pet.state == "attention"
+
+
+def test_missed_midnight_is_caught_by_the_day_check(qapp, db, tmp_path):
+    """A laptop asleep over midnight: the single-shot timer never fired."""
+    from app.controller import DAY_CHECK_INTERVAL_MS
+
+    today = [TODAY]
+    instance = AppController(
+        qapp,
+        database=db,
+        settings_store=_onboarded_store(tmp_path),
+        today_provider=lambda: today[0],
+        now_provider=lambda: NOW,
+        startup_manager=UnsupportedStartupManager(),
+        log_dir=tmp_path / "logs",
+    )
+    try:
+        db.add("明天要做", TODAY + timedelta(days=1))
+        instance.start()
+        assert instance.day_check_timer.isActive()
+        assert instance.day_check_timer.interval() == DAY_CHECK_INTERVAL_MS
+        assert not instance.pet.attention_visible
+
+        instance._check_day_rollover()  # same day: nothing happens
+        assert not instance.pet.attention_visible
+
+        today[0] = TODAY + timedelta(days=1)  # wake up the next morning
+        instance._check_day_rollover()
+        assert instance.pet.attention_visible
+        assert instance.panel.selected_date == today[0]
+    finally:
+        instance.midnight_timer.stop()
+        instance.day_check_timer.stop()
+        qapp.removeEventFilter(instance)
+        instance.panel.close()
+        instance.pet.close()
+        instance.tray.hide()
+        instance.deleteLater()

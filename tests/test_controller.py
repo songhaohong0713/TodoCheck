@@ -12,18 +12,26 @@ from app.startup import UnsupportedStartupManager
 TODAY = date(2026, 12, 1)
 
 
+def _onboarded_store(tmp_path):
+    """Settings for a returning user, so onboarding does not open the panel."""
+    path = tmp_path / "settings.json"
+    path.write_text('{"onboarding_done": true}', encoding="utf-8")
+    return SettingsStore(path)
+
+
 @pytest.fixture
 def controller(qapp, db, tmp_path):
     instance = AppController(
         qapp,
         database=db,
-        settings_store=SettingsStore(tmp_path / "settings.json"),
+        settings_store=_onboarded_store(tmp_path),
         today_provider=lambda: TODAY,
         now_provider=lambda: datetime(2026, 12, 1, 9, 0),
         startup_manager=UnsupportedStartupManager(),
     )
     yield instance
     instance.midnight_timer.stop()
+    instance.day_check_timer.stop()
     instance.celebrate_timer.stop()
     qapp.removeEventFilter(instance)
     instance.panel.close()
@@ -198,7 +206,7 @@ def test_existing_stale_startup_entry_is_shown_on_and_repaired(qapp, db, tmp_pat
     instance = AppController(
         qapp,
         database=db,
-        settings_store=SettingsStore(tmp_path / "settings.json"),
+        settings_store=_onboarded_store(tmp_path),
         today_provider=lambda: TODAY,
         now_provider=lambda: datetime(2026, 12, 1, 9, 0),
         startup_manager=manager,
@@ -206,7 +214,7 @@ def test_existing_stale_startup_entry_is_shown_on_and_repaired(qapp, db, tmp_pat
     )
     try:
         assert instance.startup_action.isChecked()
-        assert manager._registered_arguments() == ["/new/TodoCheck"]
+        assert manager._registered_arguments() == manager.program_arguments()
         instance.startup_action.trigger()  # user turns it off
         assert not manager.plist_path.exists()
     finally:
@@ -243,3 +251,30 @@ def test_database_read_failure_keeps_pet_state_and_never_celebrates(controller, 
     assert controller.pet.state == "attention"
     assert controller.pet.attention_visible
     assert not controller.celebrate_timer.isActive()
+
+
+def test_new_release_is_announced_once_and_offered_in_menu(controller, monkeypatch, tmp_path):
+    from app.updates import Release
+
+    shown, opened = [], []
+    monkeypatch.setattr(controller.tray, "showMessage", lambda title, *rest: shown.append(title))
+    monkeypatch.setattr("app.controller.QDesktopServices.openUrl", lambda url: opened.append(url.toString()))
+    release = Release("0.3.0", "https://github.com/songhaohong0713/TodoCheck/releases/tag/v0.3.0")
+    controller.update_checker.latest = release
+
+    controller._update_available(release)
+    controller._update_available(release)  # e.g. the next daily check
+    assert shown == ["TodoCheck 有新版本"]
+    assert controller.update_action.isVisible()
+    assert controller.update_action.text() == "下载新版本 0.3.0"
+    controller.update_action.trigger()
+    assert opened == [release.url]
+
+
+def test_update_checks_can_be_turned_off(controller):
+    controller.start()
+    assert controller.update_checker._timer.isActive()
+    controller.check_updates_action.trigger()
+    assert not controller.settings.check_updates
+    assert not controller.update_checker._timer.isActive()
+    assert not controller.settings_store.load().check_updates

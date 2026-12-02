@@ -15,6 +15,9 @@ class AppSettings:
     pet_y: int | None = None
     launch_at_startup: bool = False
     reduce_motion: bool = False
+    onboarding_done: bool = False
+    check_updates: bool = True
+    notified_version: str | None = None
 
 
 class SettingsStore:
@@ -35,6 +38,9 @@ class SettingsStore:
         pet_y = data.get("pet_y")
         launch_at_startup = data.get("launch_at_startup")
         reduce_motion = data.get("reduce_motion")
+        onboarding_done = data.get("onboarding_done")
+        check_updates = data.get("check_updates")
+        notified_version = data.get("notified_version")
         return AppSettings(
             pet_id=(
                 pet_id
@@ -53,6 +59,17 @@ class SettingsStore:
                 if isinstance(reduce_motion, bool)
                 else defaults.reduce_motion
             ),
+            onboarding_done=(
+                onboarding_done
+                if isinstance(onboarding_done, bool)
+                else defaults.onboarding_done
+            ),
+            check_updates=(
+                check_updates
+                if isinstance(check_updates, bool)
+                else defaults.check_updates
+            ),
+            notified_version=notified_version if isinstance(notified_version, str) else None,
         )
 
     def save(self, settings: AppSettings) -> None:

@@ -5,6 +5,7 @@ TodoCheck 是一个面向 Windows 的本地桌面待办工具。小鸡宠物常�
 ## 系统要求
 
 - Windows 10 或 Windows 11
+- macOS 13（Ventura）或更高版本，Apple 芯片（安装包）；从源码运行同样需要 macOS 13+
 - Python 3.10 或更高版本
 - 运行依赖仅为经过验收的 `PySide6==6.11.1`
 
@@ -67,6 +68,23 @@ python3.12 -m venv .venv
 - “开机启动”默认关闭，可在右键菜单中切换，只对当前用户生效：Windows 写入当前用户的启动项（`HKCU\...\Run`），macOS 写入 `~/Library/LaunchAgents/app.todocheck.TodoCheck.plist`。如果移动了项目目录或重建了虚拟环境，下次启动时启动项会自动更新为新路径；取消勾选会删除该启动项。
 - 退出请使用托盘或右键菜单中的“退出 TodoCheck”。
 - 同一用户只会运行一个 TodoCheck；重复启动会唤起已在运行的实例并打开今日面板。
+- **检查更新**：启动约 15 秒后及之后每天一次，读取 GitHub 上本项目的最新 Release；有新版本时托盘提示一次，菜单中出现“下载新版本”。这是应用唯一的联网请求，只读取版本号，不上传任何数据，也不会自动下载安装。可在托盘菜单取消勾选“自动检查更新”。
+
+## 打包与发布
+
+安装包由 GitHub Actions 的 `Build` 工作流生成（`.github/workflows/build.yml`）：
+
+- **Windows**：`TodoCheck-<版本>-windows-setup.exe`，安装到当前用户目录，无需管理员权限；卸载会移除程序和开机启动项，保留 `%LOCALAPPDATA%\TodoCheck` 中的任务数据。
+- **macOS**：`TodoCheck-<版本>-macos-arm64.dmg`（Apple 芯片，macOS 13+），打开后把 TodoCheck 拖到“应用程序”。安装包未签名，首次打开需在“系统设置 → 隐私与安全性”中点“仍要打开”。
+  - **卸载**：建议先在菜单中取消“开机启动”，再把 TodoCheck 拖到废纸篓。如果直接删除，开机启动项会在下次登录时发现程序已不存在并自动清理掉自己。任务数据保留在 `~/Library/Application Support/TodoCheck`，需要时可手动删除。
+
+发布新版本：
+
+1. 修改 `app/version.py` 中的 `__version__`（例如 `0.3.0`）并合并到主分支。
+2. 推送同名标签：`git tag v0.3.0 && git push origin v0.3.0`。
+3. 工作流会构建两个安装包、对打包后的程序做启动冒烟测试，并创建 GitHub Release。标签与 `__version__` 不一致时构建会失败。
+
+本地打包：`pip install -r requirements-dev.txt` 后执行 `pyinstaller packaging/todocheck.spec --noconfirm`，产物在 `dist/`。
 
 ## 开发与测试
 
@@ -80,4 +98,4 @@ GitHub Actions 会在 Windows、macOS、Linux 上运行同一套测试。
 
 ## v1 范围
 
-v1 只内置 `chicken_default` 小鸡宠物，支持任务新增、编辑、完成、删除撤销、日历查看、桌面位置记忆、完成庆祝、托盘恢复和当前用户开机启动。应用完全离线运行，不包含账号、云同步、多人协作或其他宠物包。
+v1 只内置 `chicken_default` 小鸡宠物，支持任务新增、编辑、完成、删除撤销、日历查看、桌面位置记忆、完成庆祝、托盘恢复和当前用户开机启动。任务数据只保存在本机，不包含账号、云同步、多人协作或其他宠物包。

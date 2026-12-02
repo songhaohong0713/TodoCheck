@@ -23,6 +23,8 @@ from app.pet_assets import PetAssetLoader
 from app.pet_window import PetWindow
 from app.settings import SettingsStore, clamp_to_available_geometry
 from app.startup import StartupBackend, create_startup_manager
+from app.updates import Release, UpdateChecker
+from app.version import __version__
 from app.todo_panel import TodoPanel
 
 
@@ -30,6 +32,10 @@ RESOURCE_ROOT = Path(__file__).resolve().parent / "resources"
 # Focus loss this soon after the panel opens is a window-system artefact
 # (seen on macOS), not the user clicking elsewhere.
 PANEL_DEACTIVATION_GRACE_SECONDS = 0.5
+DAY_CHECK_INTERVAL_MS = 60_000
+WELCOME_TASK = "勾选左边的方框，完成第一个任务"
+WELCOME_TITLE = "欢迎使用 TodoCheck"
+WELCOME_MESSAGE = "点击桌面上的小鸡打开或收起今日任务，右键小鸡有更多选项。"
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +53,7 @@ class AppController(QObject):
         now_provider: Callable[[], datetime] | None = None,
         startup_manager: StartupBackend | None = None,
         log_dir: Path | None = None,
+        update_checker: UpdateChecker | None = None,
     ) -> None:
         super().__init__(app)
         self.app = app
@@ -73,11 +80,19 @@ class AppController(QObject):
             now_provider=self._now_provider,
         )
         self.tray = QSystemTrayIcon(self._tray_icon(), self)
-        self.tray.setToolTip("TodoCheck")
+        self.tray.setToolTip(f"TodoCheck {__version__}")
+        self.update_checker = update_checker or UpdateChecker(__version__, self)
+        self.update_checker.update_available.connect(self._update_available)
         self._build_tray_menu()
         self.midnight_timer = QTimer(self)
         self.midnight_timer.setSingleShot(True)
         self.midnight_timer.timeout.connect(self.refresh_for_new_day)
+        # Timers can fire late or not at all across sleep/hibernate (a laptop
+        # closed overnight), so also poll the date cheaply once a minute.
+        self.day_check_timer = QTimer(self)
+        self.day_check_timer.setInterval(DAY_CHECK_INTERVAL_MS)
+        self.day_check_timer.timeout.connect(self._check_day_rollover)
+        self._current_day = self._today_provider()
         self.celebrate_timer = QTimer(self)
         self.celebrate_timer.setSingleShot(True)
         self.celebrate_timer.setInterval(1200)
@@ -139,6 +154,15 @@ class AppController(QObject):
         self.startup_action.triggered.connect(self._set_startup_enabled)
         menu.addAction(self.startup_action)
         menu.addSeparator()
+        self.update_action = QAction("", menu)
+        self.update_action.setVisible(False)
+        self.update_action.triggered.connect(self.open_update_page)
+        menu.addAction(self.update_action)
+        self.check_updates_action = QAction("自动检查更新", menu)
+        self.check_updates_action.setCheckable(True)
+        self.check_updates_action.setChecked(self.settings.check_updates)
+        self.check_updates_action.triggered.connect(self._set_check_updates)
+        menu.addAction(self.check_updates_action)
         self.logs_action = QAction("打开日志目录", menu)
         self.logs_action.triggered.connect(self.open_log_directory)
         menu.addAction(self.logs_action)
@@ -169,6 +193,11 @@ class AppController(QObject):
             logger.warning("Cannot purge expired deletions", exc_info=True)
         self._update_pet_attention()
         self._schedule_midnight_refresh()
+        self._current_day = self._today_provider()
+        self.day_check_timer.start()
+        if self.settings.check_updates:
+            self.update_checker.start()
+        self._run_first_launch()
         if self.database.recovery_backup is not None:
             logger.warning("Corrupt database moved to %s", self.database.recovery_backup)
             self.tray.showMessage(
@@ -223,6 +252,7 @@ class AppController(QObject):
             self.pet.raise_()
 
     def refresh_for_new_day(self) -> None:
+        self._current_day = self._today_provider()
         self.panel.refresh_for_new_day()
         self._update_pet_attention()
         self._schedule_midnight_refresh()
@@ -242,6 +272,8 @@ class AppController(QObject):
         crash_reporter.notifier = None
         self.panel.finalize_pending_actions()
         self.midnight_timer.stop()
+        self.day_check_timer.stop()
+        self.update_checker.stop()
         self.celebrate_timer.stop()
         self.app.removeEventFilter(self)
         self.panel.close()
@@ -395,6 +427,62 @@ class AppController(QObject):
         self.pet.set_attention_visible(unfinished)
         if not self.celebrate_timer.isActive():
             self.pet.set_state("attention" if unfinished else "idle")
+
+    def _run_first_launch(self) -> None:
+        """Greet brand-new users once; upgrading users are only marked done."""
+        if self.settings.onboarding_done:
+            return
+        try:
+            existing_user = self.database.has_any_tasks()
+        except sqlite3.Error:
+            logger.warning("Cannot check for existing tasks; skipping onboarding", exc_info=True)
+            return
+        self.settings = replace(self.settings, onboarding_done=True)
+        self._save_settings()
+        if existing_user:
+            return
+        logger.info("First launch: adding the welcome task")
+        try:
+            self.database.add(WELCOME_TASK, self._today_provider())
+        except sqlite3.Error:
+            logger.warning("Cannot add the welcome task", exc_info=True)
+        self._update_pet_attention()
+        # Open the panel once the pet is on screen so it can anchor to it.
+        QTimer.singleShot(300, self.show_today)
+        self.tray.showMessage(WELCOME_TITLE, WELCOME_MESSAGE, QSystemTrayIcon.MessageIcon.Information)
+
+    def _update_available(self, release: Release) -> None:
+        self.update_action.setText(f"下载新版本 {release.version}")
+        self.update_action.setVisible(True)
+        if self.settings.notified_version == release.version:
+            return
+        self.settings = replace(self.settings, notified_version=release.version)
+        self._save_settings()
+        self.tray.showMessage(
+            "TodoCheck 有新版本",
+            f"{release.version} 已发布，可在菜单中选择“下载新版本”。",
+            QSystemTrayIcon.MessageIcon.Information,
+        )
+
+    def open_update_page(self) -> None:
+        release = self.update_checker.latest
+        if release is not None:
+            QDesktopServices.openUrl(QUrl(release.url))
+
+    def _set_check_updates(self, enabled: bool) -> None:
+        self.settings = replace(self.settings, check_updates=enabled)
+        self._save_settings()
+        if enabled:
+            self.update_checker.start()
+        else:
+            self.update_checker.stop()
+
+    def _check_day_rollover(self) -> None:
+        """Catch a missed midnight (sleep, clock change) and move to the new day."""
+        today = self._today_provider()
+        if today != self._current_day:
+            logger.info("Date changed from %s to %s; refreshing", self._current_day, today)
+            self.refresh_for_new_day()
 
     def _schedule_midnight_refresh(self) -> None:
         now = self._now_provider()

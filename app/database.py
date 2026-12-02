@@ -278,6 +278,11 @@ class TodoDatabase:
             ).fetchall()
         return [self._to_todo(row) for row in rows]
 
+    def has_any_tasks(self) -> bool:
+        """Whether the database holds any task at all (used to spot new users)."""
+        with self._connect() as connection:
+            return connection.execute("SELECT EXISTS (SELECT 1 FROM todos)").fetchone()[0] == 1
+
     def has_unfinished_on(self, day: date) -> bool:
         """Whether ``day`` itself still has open tasks."""
         with self._connect() as connection:
