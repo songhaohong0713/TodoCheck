@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QApplication,
-    QCheckBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.models import Todo
+from app import styles
 from app.styles import ui_icon
 
 
@@ -22,6 +24,58 @@ class ClickableLabel(QLabel):
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
         super().mouseReleaseEvent(event)
+
+
+class PixelCheckBox(QAbstractButton):
+    """A 16 px pixel-art checkbox drawn identically on every platform.
+
+    The native QCheckBox indicator is offset differently by each style
+    (macOS draws it past its fixed size and into the title), so the box is
+    painted by hand on a 2 px grid, with a pixel tick when checked.
+    """
+
+    SIZE = 16
+    PIXEL = 2
+    # Tick cells on the 8x8 (2 px) grid.
+    TICK = ((1, 4), (2, 5), (3, 6), (4, 5), (5, 4), (6, 3), (6, 2))
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        return QSize(self.SIZE, self.SIZE)
+
+    def enterEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        del event
+        p = self.PIXEL
+        checked = self.isChecked()
+        enabled = self.isEnabled()
+        if not enabled:
+            border, fill = styles.MUTED, styles.TASK_PAPER
+        elif checked:
+            border, fill = styles.LEAF_DARK, styles.LEAF
+        else:
+            border = styles.PRIMARY_PRESSED if self.hasFocus() else styles.OUTLINE
+            fill = styles.PRIMARY_HOVER if self.underMouse() else styles.EDITOR_PAPER
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(border))
+        painter.fillRect(self.rect().adjusted(p, p, -p, -p), QColor(fill))
+        if checked:
+            tick = QColor(styles.EDITOR_PAPER if enabled else styles.MUTED)
+            for x, y in self.TICK:
+                painter.fillRect(x * p, y * p, p, p, tick)
 
 
 class TaskRow(QWidget):
@@ -56,9 +110,8 @@ class TaskRow(QWidget):
         layout.setContentsMargins(7, 4, 5, 4)
         layout.setSpacing(6)
 
-        self.checkbox = QCheckBox()
+        self.checkbox = PixelCheckBox()
         self.checkbox.setObjectName("taskCheckbox")
-        self.checkbox.setFixedSize(16, 16)
         self.checkbox.setChecked(todo.completed)
         self.checkbox.setEnabled(not read_only)
         self._update_checkbox_accessibility(todo.completed)

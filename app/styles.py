@@ -102,8 +102,6 @@ def panel_stylesheet(font_family: str) -> str:
         QWidget#taskRow[completed="true"] QLabel#taskTitle {{ color: {MUTED}; }}
         QLineEdit#taskTitleEditor {{ background: {EDITOR_PAPER}; border: 2px solid {OUTLINE}; padding: 2px 4px; }}
         QLineEdit#taskTitleEditor:focus {{ border-color: {PRIMARY}; }}
-        QCheckBox#taskCheckbox::indicator {{ width: 12px; height: 12px; border: 2px solid {OUTLINE}; background: {EDITOR_PAPER}; }}
-        QCheckBox#taskCheckbox::indicator:checked {{ background: {LEAF}; border-color: {LEAF_DARK}; }}
         QPushButton#editButton, QPushButton#deleteButton,
         QPushButton#moveTodayButton {{ background: {EDITOR_PAPER}; color: {OUTLINE}; border: 2px solid {OUTLINE}; padding: 0; }}
         QPushButton#moveTodayButton {{ padding: 0 5px; }}
