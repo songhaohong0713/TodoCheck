@@ -11,6 +11,13 @@ from app.startup import UnsupportedStartupManager
 from app.task_service import TaskService
 
 TODAY = date(2026, 12, 1)
+
+
+def _onboarded_store(tmp_path):
+    """Settings for a returning user, so onboarding does not open the panel."""
+    path = tmp_path / "settings.json"
+    path.write_text('{"onboarding_done": true}', encoding="utf-8")
+    return SettingsStore(path)
 NOW = datetime(2026, 12, 1, 9, 0)
 LAST_WEEK = TODAY - timedelta(days=7)
 
@@ -20,7 +27,7 @@ def controller(qapp, db, tmp_path):
     instance = AppController(
         qapp,
         database=db,
-        settings_store=SettingsStore(tmp_path / "settings.json"),
+        settings_store=_onboarded_store(tmp_path),
         today_provider=lambda: TODAY,
         now_provider=lambda: NOW,
         startup_manager=UnsupportedStartupManager(),
@@ -161,7 +168,7 @@ def test_missed_midnight_is_caught_by_the_day_check(qapp, db, tmp_path):
     instance = AppController(
         qapp,
         database=db,
-        settings_store=SettingsStore(tmp_path / "settings.json"),
+        settings_store=_onboarded_store(tmp_path),
         today_provider=lambda: today[0],
         now_provider=lambda: NOW,
         startup_manager=UnsupportedStartupManager(),

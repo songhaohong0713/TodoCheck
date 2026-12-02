@@ -15,6 +15,7 @@ class AppSettings:
     pet_y: int | None = None
     launch_at_startup: bool = False
     reduce_motion: bool = False
+    onboarding_done: bool = False
 
 
 class SettingsStore:
@@ -35,6 +36,7 @@ class SettingsStore:
         pet_y = data.get("pet_y")
         launch_at_startup = data.get("launch_at_startup")
         reduce_motion = data.get("reduce_motion")
+        onboarding_done = data.get("onboarding_done")
         return AppSettings(
             pet_id=(
                 pet_id
@@ -52,6 +54,11 @@ class SettingsStore:
                 reduce_motion
                 if isinstance(reduce_motion, bool)
                 else defaults.reduce_motion
+            ),
+            onboarding_done=(
+                onboarding_done
+                if isinstance(onboarding_done, bool)
+                else defaults.onboarding_done
             ),
         )
 

@@ -12,12 +12,19 @@ from app.startup import UnsupportedStartupManager
 TODAY = date(2026, 12, 1)
 
 
+def _onboarded_store(tmp_path):
+    """Settings for a returning user, so onboarding does not open the panel."""
+    path = tmp_path / "settings.json"
+    path.write_text('{"onboarding_done": true}', encoding="utf-8")
+    return SettingsStore(path)
+
+
 @pytest.fixture
 def controller(qapp, db, tmp_path):
     instance = AppController(
         qapp,
         database=db,
-        settings_store=SettingsStore(tmp_path / "settings.json"),
+        settings_store=_onboarded_store(tmp_path),
         today_provider=lambda: TODAY,
         now_provider=lambda: datetime(2026, 12, 1, 9, 0),
         startup_manager=UnsupportedStartupManager(),
@@ -199,7 +206,7 @@ def test_existing_stale_startup_entry_is_shown_on_and_repaired(qapp, db, tmp_pat
     instance = AppController(
         qapp,
         database=db,
-        settings_store=SettingsStore(tmp_path / "settings.json"),
+        settings_store=_onboarded_store(tmp_path),
         today_provider=lambda: TODAY,
         now_provider=lambda: datetime(2026, 12, 1, 9, 0),
         startup_manager=manager,

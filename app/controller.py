@@ -31,6 +31,9 @@ RESOURCE_ROOT = Path(__file__).resolve().parent / "resources"
 # (seen on macOS), not the user clicking elsewhere.
 PANEL_DEACTIVATION_GRACE_SECONDS = 0.5
 DAY_CHECK_INTERVAL_MS = 60_000
+WELCOME_TASK = "勾选左边的方框，完成第一个任务"
+WELCOME_TITLE = "欢迎使用 TodoCheck"
+WELCOME_MESSAGE = "点击桌面上的小鸡打开或收起今日任务，右键小鸡有更多选项。"
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +181,7 @@ class AppController(QObject):
         self._schedule_midnight_refresh()
         self._current_day = self._today_provider()
         self.day_check_timer.start()
+        self._run_first_launch()
         if self.database.recovery_backup is not None:
             logger.warning("Corrupt database moved to %s", self.database.recovery_backup)
             self.tray.showMessage(
@@ -406,6 +410,29 @@ class AppController(QObject):
         self.pet.set_attention_visible(unfinished)
         if not self.celebrate_timer.isActive():
             self.pet.set_state("attention" if unfinished else "idle")
+
+    def _run_first_launch(self) -> None:
+        """Greet brand-new users once; upgrading users are only marked done."""
+        if self.settings.onboarding_done:
+            return
+        try:
+            existing_user = self.database.has_any_tasks()
+        except sqlite3.Error:
+            logger.warning("Cannot check for existing tasks; skipping onboarding", exc_info=True)
+            return
+        self.settings = replace(self.settings, onboarding_done=True)
+        self._save_settings()
+        if existing_user:
+            return
+        logger.info("First launch: adding the welcome task")
+        try:
+            self.database.add(WELCOME_TASK, self._today_provider())
+        except sqlite3.Error:
+            logger.warning("Cannot add the welcome task", exc_info=True)
+        self._update_pet_attention()
+        # Open the panel once the pet is on screen so it can anchor to it.
+        QTimer.singleShot(300, self.show_today)
+        self.tray.showMessage(WELCOME_TITLE, WELCOME_MESSAGE, QSystemTrayIcon.MessageIcon.Information)
 
     def _check_day_rollover(self) -> None:
         """Catch a missed midnight (sleep, clock change) and move to the new day."""
