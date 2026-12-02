@@ -56,7 +56,19 @@ def is_trusted_release_url(url: object) -> bool:
         and parsed.port() == -1
         and not parsed.userInfo()
         and parsed.path().startswith(REPOSITORY_PATH)
+        and not _has_dot_segments(parsed)
     )
+
+
+def _has_dot_segments(url: QUrl) -> bool:
+    """Reject "." / ".." path segments, including percent-encoded ones.
+
+    Browsers resolve them, so ``/songhaohong0713/TodoCheck/../other`` would
+    pass a prefix check yet open another repository. GitHub's own release
+    URLs never contain them.
+    """
+    decoded = url.path(QUrl.ComponentFormattingOption.FullyDecoded)
+    return any(segment in (".", "..") for segment in decoded.replace("\\", "/").split("/"))
 
 
 def newer_release(payload: bytes, current_version: str) -> Release | None:
