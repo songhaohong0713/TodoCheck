@@ -193,10 +193,18 @@ class AppController(QObject):
         self.panel.activateWindow()
 
     def show_today(self) -> None:
+        """Bring today's panel to the front (tray item, second launch)."""
         self.restore_pet()
-        self.panel.show_today()
         if not self.panel.isVisible():
             self.toggle_panel()
+            return
+        self.panel.show_today()
+        self._position_panel()
+        if IS_MACOS:
+            activate_app()
+        self._panel_shown_at = self._monotonic()
+        self.panel.raise_()
+        self.panel.activateWindow()
 
     def hide_pet(self) -> None:
         if not self._tray_available:

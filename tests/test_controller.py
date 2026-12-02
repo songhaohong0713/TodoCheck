@@ -214,3 +214,14 @@ def test_existing_stale_startup_entry_is_shown_on_and_repaired(qapp, db, tmp_pat
         instance.pet.close()
         instance.tray.hide()
         instance.deleteLater()
+
+
+def test_show_today_brings_an_open_panel_to_front(controller, monkeypatch):
+    controller._monotonic = lambda: 1000.0
+    controller.toggle_panel()
+    raised, activated = [], []
+    monkeypatch.setattr(controller.panel, "raise_", lambda: raised.append(True))
+    monkeypatch.setattr(controller.panel, "activateWindow", lambda: activated.append(True))
+    controller.show_today()
+    assert controller.panel.isVisible()
+    assert raised and activated

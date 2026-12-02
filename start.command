@@ -27,6 +27,25 @@ if ! .venv/bin/python -c 'import PySide6' 2>/dev/null; then
     exit 1
 fi
 
+LOG="$HOME/Library/Application Support/TodoCheck/logs/todocheck.log"
 nohup .venv/bin/python main.py >/dev/null 2>&1 &
-disown
-echo "TodoCheck 已在后台启动，可以关闭此窗口。"
+PID=$!
+# A second launch hands off to the running instance and exits quickly;
+# a real start keeps running. Wait briefly to tell the two apart.
+sleep 2
+if kill -0 "$PID" 2>/dev/null; then
+    disown "$PID"
+    echo "TodoCheck 已在后台启动，可以关闭此窗口。"
+    exit 0
+fi
+wait "$PID"
+STATUS=$?
+case "$STATUS" in
+    0) echo "TodoCheck 已经在运行，已为你打开今日面板。可以关闭此窗口。" ;;
+    2) echo "TodoCheck 已经在运行，但没能唤起它。请在菜单栏找到小鸡图标，或退出后重新启动。"
+       echo "日志：$LOG"
+       read -r -p "按回车键关闭…" ;;
+    *) echo "TodoCheck 启动失败（退出码 $STATUS）。"
+       echo "日志：$LOG"
+       read -r -p "按回车键关闭…" ;;
+esac
