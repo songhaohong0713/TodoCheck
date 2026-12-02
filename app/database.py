@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import os
+import logging
 import sqlite3
 import tempfile
 from contextlib import contextmanager
@@ -8,7 +8,47 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
+from app import paths
 from app.models import DayStatus, Todo
+
+
+logger = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 2
+MAX_MIGRATION_BACKUPS = 3
+
+
+def _column_names(connection: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+
+
+def _migrate_v1(connection: sqlite3.Connection) -> None:
+    """Base table; also patches pre-versioning files lacking ``deleted_at``."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS todos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            completed INTEGER NOT NULL DEFAULT 0,
+            plan_date TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            completed_at TEXT,
+            deleted_at TEXT
+        )
+        """
+    )
+    if "deleted_at" not in _column_names(connection, "todos"):
+        connection.execute("ALTER TABLE todos ADD COLUMN deleted_at TEXT")
+
+
+def _migrate_v2(connection: sqlite3.Connection) -> None:
+    """Index for the per-day and dashboard lookups."""
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_todos_plan_date ON todos(plan_date)"
+    )
+
+
+MIGRATIONS = {1: _migrate_v1, 2: _migrate_v2}
 
 
 class TodoDatabase:
@@ -16,6 +56,7 @@ class TodoDatabase:
         use_default_path = path is None
         self.path = path or self._default_path()
         self.recovery_backup: Path | None = None
+        self.migration_backup: Path | None = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if use_default_path:
             self._copy_legacy_database()
@@ -29,17 +70,17 @@ class TodoDatabase:
 
     @staticmethod
     def _default_path() -> Path:
-        local_app_data = os.getenv("LOCALAPPDATA")
-        if local_app_data:
-            return Path(local_app_data) / "TodoCheck" / "todo.db"
-        return Path.home() / ".todocheck" / "todo.db"
+        return paths.database_path()
 
     def _copy_legacy_database(self) -> None:
-        local_app_data = os.getenv("LOCALAPPDATA")
-        if not local_app_data or self.path.exists():
+        if self.path.exists():
             return
-        legacy_path = Path(local_app_data) / "DailyTodo" / "todo.db"
-        if legacy_path.exists():
+        legacy_path = next(
+            (candidate for candidate in paths.legacy_database_paths() if candidate.is_file()),
+            None,
+        )
+        if legacy_path is not None:
+            logger.info("Copying database from earlier location %s", legacy_path)
             temporary_file = tempfile.NamedTemporaryFile(
                 dir=self.path.parent,
                 prefix=f"{self.path.name}.migration-",
@@ -115,26 +156,84 @@ class TodoDatabase:
             connection.close()
 
     def _initialize(self) -> None:
-        with self._connect() as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS todos (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    title TEXT NOT NULL,
-                    completed INTEGER NOT NULL DEFAULT 0,
-                    plan_date TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    completed_at TEXT,
-                    deleted_at TEXT
-                )
-                """
+        """Bring the schema up to ``SCHEMA_VERSION`` through ordered migrations.
+
+        ``PRAGMA user_version`` records the applied version. Databases created
+        before versioning report 0 and are upgraded by every migration, each
+        written to be idempotent against those historical layouts.
+        """
+        connection = sqlite3.connect(self.path, isolation_level=None)
+        try:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            has_todos = (
+                connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'todos'"
+                ).fetchone()
+                is not None
             )
-            columns = {
-                row["name"]
-                for row in connection.execute("PRAGMA table_info(todos)").fetchall()
-            }
-            if "deleted_at" not in columns:
-                connection.execute("ALTER TABLE todos ADD COLUMN deleted_at TEXT")
+        finally:
+            connection.close()
+
+        if version > SCHEMA_VERSION:
+            logger.warning(
+                "Database schema v%s is newer than this build (v%s); opening as-is",
+                version,
+                SCHEMA_VERSION,
+            )
+            return
+        if version == SCHEMA_VERSION:
+            return
+        if has_todos:
+            self.migration_backup = self._backup_before_migration(version)
+
+        connection = sqlite3.connect(self.path, isolation_level=None)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                for target in range(version + 1, SCHEMA_VERSION + 1):
+                    MIGRATIONS[target](connection)
+                    connection.execute(f"PRAGMA user_version = {target}")
+                connection.execute("COMMIT")
+            except BaseException:
+                connection.execute("ROLLBACK")
+                raise
+        finally:
+            connection.close()
+        logger.info("Database migrated from schema v%s to v%s", version, SCHEMA_VERSION)
+
+    def _backup_before_migration(self, version: int) -> Path:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup = self.path.with_name(f"{self.path.stem}.backup-v{version}-{stamp}.db")
+        suffix = 1
+        while backup.exists():
+            backup = self.path.with_name(
+                f"{self.path.stem}.backup-v{version}-{stamp}-{suffix}.db"
+            )
+            suffix += 1
+        source = sqlite3.connect(self.path)
+        try:
+            destination = sqlite3.connect(backup)
+            try:
+                source.backup(destination)
+            finally:
+                destination.close()
+        finally:
+            source.close()
+        logger.info("Backed up schema v%s database to %s", version, backup)
+        self._prune_migration_backups()
+        return backup
+
+    def _prune_migration_backups(self) -> None:
+        backups = sorted(
+            self.path.parent.glob(f"{self.path.stem}.backup-v*.db"),
+            key=lambda item: item.stat().st_mtime,
+        )
+        for stale in backups[:-MAX_MIGRATION_BACKUPS]:
+            try:
+                stale.unlink()
+            except OSError:
+                logger.warning("Cannot remove old backup %s", stale, exc_info=True)
 
     def list_for_date(self, plan_date: date) -> list[Todo]:
         with self._connect() as connection:
@@ -150,23 +249,49 @@ class TodoDatabase:
         return [self._to_todo(row) for row in rows]
 
     def list_dashboard(self, today: date) -> list[Todo]:
-        """Return today's tasks plus every unfinished task from an earlier date."""
+        """Return today's tasks plus earlier tasks still open or finished today.
+
+        Earlier tasks completed today stay listed (checked) until the day ends
+        so finishing one gives visible feedback instead of making it vanish.
+        """
+        key = today.isoformat()
         with self._connect() as connection:
             rows = connection.execute(
                 """
                 SELECT id, title, completed, plan_date, created_at, completed_at
                 FROM todos
                 WHERE deleted_at IS NULL
-                  AND (plan_date = ? OR (plan_date < ? AND completed = 0))
+                  AND (
+                    plan_date = :today
+                    OR (
+                      plan_date < :today
+                      AND (completed = 0 OR substr(completed_at, 1, 10) = :today)
+                    )
+                  )
                 ORDER BY
-                    CASE WHEN plan_date < ? THEN 0 ELSE 1 END,
-                    plan_date ASC,
+                    CASE WHEN plan_date < :today THEN 0 ELSE 1 END,
                     completed ASC,
+                    plan_date ASC,
                     id DESC
                 """,
-                (today.isoformat(), today.isoformat(), today.isoformat()),
+                {"today": key},
             ).fetchall()
         return [self._to_todo(row) for row in rows]
+
+    def has_unfinished_on(self, day: date) -> bool:
+        """Whether ``day`` itself still has open tasks."""
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM todos
+                    WHERE plan_date = ? AND completed = 0
+                      AND deleted_at IS NULL
+                )
+                """,
+                (day.isoformat(),),
+            ).fetchone()
+        return bool(row[0])
 
     def month_statuses(self, year: int, month: int) -> dict[date, DayStatus]:
         """Return the completion marker for every non-empty day in a month."""
@@ -212,8 +337,12 @@ class TodoDatabase:
                 (title.strip(), todo_id),
             )
 
-    def set_completed(self, todo_id: int, completed: bool) -> None:
-        completed_at = datetime.now().isoformat(timespec="seconds") if completed else None
+    def set_completed(
+        self, todo_id: int, completed: bool, now: datetime | None = None
+    ) -> None:
+        completed_at = (
+            (now or datetime.now()).isoformat(timespec="seconds") if completed else None
+        )
         with self._connect() as connection:
             connection.execute(
                 """

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QApplication,
-    QCheckBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -12,6 +13,8 @@ from PySide6.QtWidgets import (
 )
 
 from app.models import Todo
+from app import styles
+from app.styles import ui_icon
 
 
 class ClickableLabel(QLabel):
@@ -23,15 +26,78 @@ class ClickableLabel(QLabel):
         super().mouseReleaseEvent(event)
 
 
+class PixelCheckBox(QAbstractButton):
+    """A 16 px pixel-art checkbox drawn identically on every platform.
+
+    The native QCheckBox indicator is offset differently by each style
+    (macOS draws it past its fixed size and into the title), so the box is
+    painted by hand on a 2 px grid, with a pixel tick when checked.
+    """
+
+    SIZE = 16
+    PIXEL = 2
+    # Tick cells on the 8x8 (2 px) grid.
+    TICK = ((1, 4), (2, 5), (3, 6), (4, 5), (5, 4), (6, 3), (6, 2))
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
+        return QSize(self.SIZE, self.SIZE)
+
+    def enterEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        del event
+        p = self.PIXEL
+        checked = self.isChecked()
+        enabled = self.isEnabled()
+        if not enabled:
+            border, fill = styles.MUTED, styles.TASK_PAPER
+        elif checked:
+            border, fill = styles.LEAF_DARK, styles.LEAF
+        else:
+            border = styles.PRIMARY_PRESSED if self.hasFocus() else styles.OUTLINE
+            fill = styles.PRIMARY_HOVER if self.underMouse() else styles.EDITOR_PAPER
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(border))
+        painter.fillRect(self.rect().adjusted(p, p, -p, -p), QColor(fill))
+        if checked:
+            tick = QColor(styles.EDITOR_PAPER if enabled else styles.MUTED)
+            for x, y in self.TICK:
+                painter.fillRect(x * p, y * p, p, p, tick)
+
+
 class TaskRow(QWidget):
     completion_changed = Signal(int, bool)
     title_changed = Signal(int, str)
     delete_requested = Signal(int)
+    move_to_today_requested = Signal(int)
 
-    def __init__(self, todo: Todo, *, read_only: bool = False, parent=None) -> None:
+    def __init__(
+        self,
+        todo: Todo,
+        *,
+        read_only: bool = False,
+        historical: bool = False,
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self.todo_id = todo.id
         self.is_read_only = read_only
+        # Open tasks carried over from an earlier day get "move to today"
+        # instead of the plain edit button (clicking the title still edits).
+        self.is_carry_over = historical and not read_only and not todo.completed
         self._editing = False
         self._saved_title = todo.title
         self._hovered = False
@@ -44,9 +110,8 @@ class TaskRow(QWidget):
         layout.setContentsMargins(7, 4, 5, 4)
         layout.setSpacing(6)
 
-        self.checkbox = QCheckBox()
+        self.checkbox = PixelCheckBox()
         self.checkbox.setObjectName("taskCheckbox")
-        self.checkbox.setFixedSize(16, 16)
         self.checkbox.setChecked(todo.completed)
         self.checkbox.setEnabled(not read_only)
         self._update_checkbox_accessibility(todo.completed)
@@ -67,13 +132,27 @@ class TaskRow(QWidget):
         actions_layout = QHBoxLayout(self.row_actions)
         actions_layout.setContentsMargins(0, 0, 0, 0)
         actions_layout.setSpacing(2)
-        self.edit_button = self._action_button("E", "editButton", "Edit task")
-        self.delete_button = self._action_button("X", "deleteButton", "Delete task")
+        self.edit_button = self._action_button("pencil", "editButton", "编辑任务")
+        self.move_today_button = QPushButton("移到今天")
+        self.move_today_button.setObjectName("moveTodayButton")
+        self.move_today_button.setAccessibleName("移到今天")
+        self.move_today_button.setFixedHeight(22)
+        self.delete_button = self._action_button("cross", "deleteButton", "删除任务")
         actions_layout.addWidget(self.edit_button)
+        actions_layout.addWidget(self.move_today_button)
         actions_layout.addWidget(self.delete_button)
+        self.edit_button.setVisible(not self.is_carry_over)
+        self.move_today_button.setVisible(self.is_carry_over)
         layout.addWidget(self.row_actions)
 
-        for child in (self.checkbox, self.title_label, self.title_edit, self.edit_button, self.delete_button):
+        for child in (
+            self.checkbox,
+            self.title_label,
+            self.title_edit,
+            self.edit_button,
+            self.move_today_button,
+            self.delete_button,
+        ):
             child.installEventFilter(self)
 
         self.checkbox.toggled.connect(self._completion_toggled)
@@ -82,13 +161,17 @@ class TaskRow(QWidget):
         self.title_edit.editingFinished.connect(self._editing_finished)
         self.edit_button.clicked.connect(self.begin_edit)
         self.delete_button.clicked.connect(self.request_delete)
+        self.move_today_button.clicked.connect(self.request_move_to_today)
         self._set_completed_style(todo.completed)
         self._update_action_visibility()
 
-    def _action_button(self, text: str, name: str, accessible_name: str) -> QPushButton:
-        button = QPushButton(text)
+    def _action_button(self, icon: str, name: str, accessible_name: str) -> QPushButton:
+        button = QPushButton()
+        button.setIcon(ui_icon(icon))
+        button.setIconSize(QSize(16, 16))
         button.setObjectName(name)
         button.setAccessibleName(accessible_name)
+        button.setToolTip(accessible_name)
         button.setFixedSize(22, 22)
         return button
 
@@ -160,6 +243,10 @@ class TaskRow(QWidget):
     def request_delete(self) -> None:
         if not self.is_read_only:
             self.delete_requested.emit(self.todo_id)
+
+    def request_move_to_today(self) -> None:
+        if self.is_carry_over:
+            self.move_to_today_requested.emit(self.todo_id)
 
     def enterEvent(self, event) -> None:
         self._hovered = True

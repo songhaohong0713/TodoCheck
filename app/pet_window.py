@@ -7,12 +7,16 @@ from PySide6.QtGui import QColor, QContextMenuEvent, QMouseEvent, QPainter, QPix
 from PySide6.QtWidgets import QMenu, QWidget
 
 from app.pet_assets import PetPack
+from app.styles import BERRY
 
 
 class PetWindow(QWidget):
     """Render a pet pack and translate pointer gestures into application signals."""
 
     activated = Signal()
+    # Emitted continuously while dragging (for followers such as the panel).
+    dragged = Signal(QPoint)
+    # Emitted once when a drag ends; the place to persist the position.
     position_changed = Signal(QPoint)
     show_today_requested = Signal()
     startup_changed = Signal(bool)
@@ -33,10 +37,12 @@ class PetWindow(QWidget):
         self._reduce_motion = reduce_motion
         self._state = "idle"
         self._frames: tuple[QPixmap, ...] = ()
+        self._frame_cache: dict[str, tuple[QPixmap, ...]] = {}
         self._frame_index = 0
         self._attention_visible = False
         self._startup_enabled = False
         self._hide_available = True
+        self._startup_available = True
         self._startup_action = None
         self._press_global: QPoint | None = None
         self._window_at_press: QPoint | None = None
@@ -46,8 +52,15 @@ class PetWindow(QWidget):
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
+            # The OS drop shadow is computed from the window's shape once and
+            # not refreshed when animation frames change, leaving a bright
+            # ghost of the previous frame on macOS. Pixel art needs no shadow.
+            | Qt.WindowType.NoDropShadowWindowHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # macOS hides Qt::Tool windows whenever the app is inactive; the pet
+        # must stay on the desktop while the user works in other apps.
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         size = pack.manifest.display_size
         self.setFixedSize(size, size)
 
@@ -66,14 +79,31 @@ class PetWindow(QWidget):
 
     def set_state(self, state: str) -> None:
         """Switch animation state, using the pack's own idle fallback."""
+        if state == self._state and self._frames:
+            return
         self._state = state
-        self._frames = tuple(QPixmap(str(path)) for path in self._pack.frames(state))
+        self._frames = self._load_frames(state)
         self._frame_index = 0
         if len(self._frames) > 1 and not self._reduce_motion:
             self.animation_timer.start()
         else:
             self.animation_timer.stop()
         self.update()
+
+    def _load_frames(self, state: str) -> tuple[QPixmap, ...]:
+        """Load and pre-scale a state's frames once; later switches reuse them."""
+        cached = self._frame_cache.get(state)
+        if cached is None:
+            cached = tuple(
+                QPixmap(str(path)).scaled(
+                    self.size(),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.FastTransformation,
+                )
+                for path in self._pack.frames(state)
+            )
+            self._frame_cache[state] = cached
+        return cached
 
     def set_attention_visible(self, visible: bool) -> None:
         """Show or hide the shared status dot independently of pack artwork."""
@@ -86,6 +116,10 @@ class PetWindow(QWidget):
         self._startup_enabled = enabled
         if self._startup_action is not None:
             self._startup_action.setChecked(enabled)
+
+    def set_startup_available(self, available: bool) -> None:
+        """Hide the launch-at-login item on platforms that cannot support it."""
+        self._startup_available = available
 
     def set_hide_available(self, available: bool) -> None:
         """Control whether temporary hiding is safe to offer to the user."""
@@ -100,19 +134,16 @@ class PetWindow(QWidget):
         del event
         painter = QPainter(self)
         if self._frames:
-            frame = self._frames[self._frame_index]
-            scaled = frame.scaled(
-                self.size(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.FastTransformation,
-            )
+            scaled = self._frames[self._frame_index]
             x = (self.width() - scaled.width()) // 2
             y = self.height() - scaled.height()
             painter.drawPixmap(x, y, scaled)
-        if self._attention_visible:
+        # Packs with their own attention artwork (e.g. an exclamation mark)
+        # do not need the generic status dot on top.
+        if self._attention_visible and "attention" not in self._pack.manifest.states:
             diameter = 10
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#e53935"))
+            painter.setBrush(QColor(BERRY))
             painter.drawEllipse(QRect(self.width() - diameter - 6, 6, diameter, diameter))
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt API
@@ -134,7 +165,7 @@ class PetWindow(QWidget):
             if displacement.manhattanLength() >= self.DRAG_THRESHOLD:
                 self._dragged = True
                 self.move(self._window_at_press + displacement)
-                self.position_changed.emit(self.pos())
+                self.dragged.emit(self.pos())
             event.accept()
             return
         super().mouseMoveEvent(event)
@@ -142,7 +173,9 @@ class PetWindow(QWidget):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt API
         if event.button() == Qt.MouseButton.LeftButton and self._press_global is not None:
             displacement = event.globalPosition().toPoint() - self._press_global
-            if not self._dragged and displacement.manhattanLength() < self.DRAG_THRESHOLD:
+            if self._dragged:
+                self.position_changed.emit(self.pos())
+            elif displacement.manhattanLength() < self.DRAG_THRESHOLD:
                 self.activated.emit()
             self._press_global = None
             self._window_at_press = None
@@ -158,6 +191,7 @@ class PetWindow(QWidget):
         launch_action.setCheckable(True)
         launch_action.setChecked(self._startup_enabled)
         launch_action.triggered.connect(self.startup_changed)
+        launch_action.setVisible(self._startup_available)
         self._startup_action = launch_action
         menu.addAction("暂时隐藏").triggered.connect(self.hide_requested)
         menu.addAction("退出 TodoCheck").triggered.connect(self.exit_requested)
@@ -165,4 +199,9 @@ class PetWindow(QWidget):
         return menu
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802 - Qt API
-        self.create_context_menu().exec(event.globalPos())
+        menu = self.create_context_menu()
+        try:
+            menu.exec(event.globalPos())
+        finally:
+            self._startup_action = None
+            menu.deleteLater()

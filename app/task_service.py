@@ -8,9 +8,14 @@ class TaskService:
     def group_dashboard(todos: list[Todo], today: date) -> TaskGroups:
         key = today.isoformat()
         history = tuple(
-            item for item in todos if item.plan_date < key and not item.completed
+            item
+            for item in todos
+            if item.plan_date < key
+            and (not item.completed or (item.completed_at or "")[:10] == key)
         )
-        today_items = tuple(item for item in todos if item.plan_date == key)
+        today_items = tuple(
+            item for item in todos if item.plan_date == key
+        )
         return TaskGroups(history, today_items)
 
     @staticmethod

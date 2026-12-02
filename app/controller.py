@@ -2,32 +2,36 @@
 
 from __future__ import annotations
 
-import os
+import logging
+import sqlite3
+from time import monotonic
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QTimer
-from PySide6.QtGui import QAction, QCursor, QIcon
+from PySide6.QtCore import QEvent, QObject, QPoint, QTimer, QUrl
+from PySide6.QtGui import QAction, QCursor, QDesktopServices, QIcon, QWindow
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
+from app import paths
 from app.database import TodoDatabase
+from app.diagnostics import crash_reporter
 from app.geometry import place_panel
+from app.macos import IS_MACOS, activate_app, menu_bar_icon
 from app.pet_assets import PetAssetLoader
 from app.pet_window import PetWindow
 from app.settings import SettingsStore, clamp_to_available_geometry
-from app.startup import StartupManager
+from app.startup import StartupBackend, create_startup_manager
 from app.todo_panel import TodoPanel
 
 
 RESOURCE_ROOT = Path(__file__).resolve().parent / "resources"
+# Focus loss this soon after the panel opens is a window-system artefact
+# (seen on macOS), not the user clicking elsewhere.
+PANEL_DEACTIVATION_GRACE_SECONDS = 0.5
 
-
-def _default_settings_path() -> Path:
-    local = os.getenv("LOCALAPPDATA")
-    root = Path(local) / "TodoCheck" if local else Path.home() / ".todocheck"
-    return root / "settings.json"
+logger = logging.getLogger(__name__)
 
 
 class AppController(QObject):
@@ -41,14 +45,21 @@ class AppController(QObject):
         settings_store: SettingsStore | None = None,
         today_provider: Callable[[], date] | None = None,
         now_provider: Callable[[], datetime] | None = None,
-        startup_manager: StartupManager | None = None,
+        startup_manager: StartupBackend | None = None,
+        log_dir: Path | None = None,
     ) -> None:
         super().__init__(app)
         self.app = app
+        self.log_dir = log_dir or paths.log_dir()
         self.database = database or TodoDatabase()
-        self.settings_store = settings_store or SettingsStore(_default_settings_path())
+        if settings_store is None:
+            copied_from = paths.migrate_legacy_settings(paths.settings_path())
+            if copied_from is not None:
+                logger.info("Copied settings from earlier location %s", copied_from)
+            settings_store = SettingsStore(paths.settings_path())
+        self.settings_store = settings_store
         self.settings = self.settings_store.load()
-        self.startup_manager = startup_manager or StartupManager()
+        self.startup_manager = startup_manager or create_startup_manager()
         self._today_provider = today_provider or date.today
         self._now_provider = now_provider or datetime.now
         pack = PetAssetLoader(RESOURCE_ROOT / "pets").load(self.settings.pet_id)
@@ -56,8 +67,12 @@ class AppController(QObject):
         self._tray_available = QSystemTrayIcon.isSystemTrayAvailable()
         self.pet = PetWindow(pack, reduce_motion=self.settings.reduce_motion)
         self.pet.set_hide_available(self._tray_available)
-        self.panel = TodoPanel(self.database, today_provider=self._today_provider)
-        self.tray = QSystemTrayIcon(QIcon(str(RESOURCE_ROOT / "chick.ico")), self)
+        self.panel = TodoPanel(
+            self.database,
+            today_provider=self._today_provider,
+            now_provider=self._now_provider,
+        )
+        self.tray = QSystemTrayIcon(self._tray_icon(), self)
         self.tray.setToolTip("TodoCheck")
         self._build_tray_menu()
         self.midnight_timer = QTimer(self)
@@ -69,8 +84,11 @@ class AppController(QObject):
         self.celebrate_timer.timeout.connect(self._update_pet_attention)
         self._started = False
         self._had_unfinished: bool | None = None
+        self._monotonic = monotonic
+        self._panel_shown_at: float | None = None
 
         self.pet.activated.connect(self.toggle_panel)
+        self.pet.dragged.connect(self._follow_pet)
         self.pet.position_changed.connect(self._save_pet_position)
         self.pet.show_today_requested.connect(self.show_today)
         self.pet.startup_changed.connect(self._set_startup_enabled)
@@ -87,6 +105,14 @@ class AppController(QObject):
         for screen in self.app.screens():
             screen.availableGeometryChanged.connect(self._screen_geometry_changed)
 
+    @staticmethod
+    def _tray_icon() -> QIcon:
+        if IS_MACOS:
+            icon = menu_bar_icon(RESOURCE_ROOT / "chick.png")
+            if not icon.isNull():
+                return icon
+        return QIcon(str(RESOURCE_ROOT / "chick.ico"))
+
     def _build_tray_menu(self) -> None:
         menu = QMenu()
         self.today_action = QAction("显示今日任务", menu)
@@ -100,12 +126,22 @@ class AppController(QObject):
         self.startup_action.setCheckable(True)
         try:
             startup_enabled = self.startup_manager.is_enabled()
+            if startup_enabled and self.startup_manager.repair():
+                logger.info("Launch-at-login entry updated to this installation")
         except OSError:
+            logger.warning("Cannot read launch-at-login state", exc_info=True)
             startup_enabled = self.settings.launch_at_startup
         self.startup_action.setChecked(startup_enabled)
+        startup_supported = getattr(self.startup_manager, "supported", True)
+        self.startup_action.setVisible(startup_supported)
+        self.pet.set_startup_available(startup_supported)
         self.pet.set_startup_enabled(startup_enabled)
         self.startup_action.triggered.connect(self._set_startup_enabled)
         menu.addAction(self.startup_action)
+        menu.addSeparator()
+        self.logs_action = QAction("打开日志目录", menu)
+        self.logs_action.triggered.connect(self.open_log_directory)
+        menu.addAction(self.logs_action)
         menu.addSeparator()
         self.exit_action = QAction("退出 TodoCheck", menu)
         self.exit_action.triggered.connect(self.shutdown)
@@ -125,18 +161,25 @@ class AppController(QObject):
         self.pet.show()
         self.tray.show()
         self.app.installEventFilter(self)
+        crash_reporter.notifier = self._show_error_notification
         self._had_unfinished = None
+        try:
+            self.database.purge_expired_deletions(self._now_provider())
+        except sqlite3.Error:
+            logger.warning("Cannot purge expired deletions", exc_info=True)
         self._update_pet_attention()
         self._schedule_midnight_refresh()
         if self.database.recovery_backup is not None:
+            logger.warning("Corrupt database moved to %s", self.database.recovery_backup)
             self.tray.showMessage(
                 "TodoCheck 已恢复数据库",
                 f"损坏的数据库已备份到：{self.database.recovery_backup}",
                 QSystemTrayIcon.MessageIcon.Warning,
             )
         if self._pet_pack_warning:
+            logger.warning("Pet pack degraded: %s", self._pet_pack_warning)
             self.tray.showMessage(
-                "TodoCheck pet resources degraded",
+                "TodoCheck 宠物资源加载异常",
                 self._pet_pack_warning,
                 QSystemTrayIcon.MessageIcon.Warning,
             )
@@ -147,15 +190,26 @@ class AppController(QObject):
             return
         self.panel.show_today()
         self._position_panel()
+        if IS_MACOS:
+            activate_app()
+        self._panel_shown_at = self._monotonic()
         self.panel.show()
         self.panel.raise_()
         self.panel.activateWindow()
 
     def show_today(self) -> None:
+        """Bring today's panel to the front (tray item, second launch)."""
         self.restore_pet()
-        self.panel.show_today()
         if not self.panel.isVisible():
             self.toggle_panel()
+            return
+        self.panel.show_today()
+        self._position_panel()
+        if IS_MACOS:
+            activate_app()
+        self._panel_shown_at = self._monotonic()
+        self.panel.raise_()
+        self.panel.activateWindow()
 
     def hide_pet(self) -> None:
         if not self._tray_available:
@@ -173,7 +227,20 @@ class AppController(QObject):
         self._update_pet_attention()
         self._schedule_midnight_refresh()
 
+    def open_log_directory(self) -> None:
+        try:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            logger.warning("Cannot create log directory %s", self.log_dir, exc_info=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.log_dir)))
+
+    def _show_error_notification(self, message: str) -> None:
+        self.tray.showMessage("TodoCheck", message, QSystemTrayIcon.MessageIcon.Critical)
+
     def shutdown(self) -> None:
+        logger.info("TodoCheck shutting down")
+        crash_reporter.notifier = None
+        self.panel.finalize_pending_actions()
         self.midnight_timer.stop()
         self.celebrate_timer.stop()
         self.app.removeEventFilter(self)
@@ -184,28 +251,51 @@ class AppController(QObject):
         self.app.quit()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        event_from_pet = watched is self.pet or (
-            isinstance(watched, QWidget) and self.pet.isAncestorOf(watched)
-        )
-        if (
-            event.type() == QEvent.Type.MouseButtonPress
-            and self.panel.isVisible()
-            and not event_from_pet
-        ):
+        # This filter sees every event in the application: bail out cheaply first.
+        if event.type() != QEvent.Type.MouseButtonPress or not self.panel.isVisible():
+            return super().eventFilter(watched, event)
+        if not self._belongs_to_pet(watched):
             global_pos = getattr(event, "globalPosition", lambda: QCursor.pos())().toPoint()
             if not self.panel.frameGeometry().contains(global_pos):
-                self.panel.request_outside_dismissal()
+                if self.panel.request_outside_dismissal():
+                    logger.info("Panel dismissed: click outside on %r", watched)
         return super().eventFilter(watched, event)
+
+    def _belongs_to_pet(self, target: QObject | None) -> bool:
+        """Whether ``target`` is the pet widget, a child of it, or its native window.
+
+        Mouse events reach the application filter twice: first addressed to
+        the top-level QWindow, then to the widget. Both must count as the pet,
+        otherwise pressing the pet "outside-dismisses" the panel and the
+        following release (a pet click) immediately reopens it.
+        """
+        if target is None:
+            return False
+        if isinstance(target, QWindow):
+            return target is self.pet.windowHandle()
+        return target is self.pet or (
+            isinstance(target, QWidget) and self.pet.isAncestorOf(target)
+        )
 
     def _dismiss_deactivated_panel(self) -> None:
         if not self.panel.isVisible():
             return
         active = self.app.activeWindow()
-        if active is self.pet or (
-            isinstance(active, QWidget) and self.pet.isAncestorOf(active)
-        ):
+        if self._belongs_to_pet(active):
             return
-        self.panel.request_outside_dismissal()
+        if self.pet.isVisible() and self.pet.frameGeometry().contains(QCursor.pos()):
+            # Focus moved because the pet itself is being clicked; its click
+            # handler toggles the panel, so dismissing here would reopen it.
+            return
+        if (
+            self._panel_shown_at is not None
+            and self._monotonic() - self._panel_shown_at < PANEL_DEACTIVATION_GRACE_SECONDS
+        ):
+            logger.info("Ignoring panel deactivation right after opening (active=%r)", active)
+            self.panel.activateWindow()
+            return
+        if self.panel.request_outside_dismissal():
+            logger.info("Panel dismissed: window deactivated (active=%r)", active)
 
     def _position_panel(self) -> None:
         screen = self.app.screenAt(self.pet.frameGeometry().center()) or self.app.primaryScreen()
@@ -216,15 +306,31 @@ class AppController(QObject):
         )
         self.panel.setGeometry(target)
 
+    def _follow_pet(self, position: QPoint) -> None:
+        del position
+        if self.panel.isVisible():
+            self._position_panel()
+
     def _save_pet_position(self, position: QPoint) -> None:
+        self._settle_pet(position)
+
+    def _settle_pet(self, position: QPoint) -> None:
+        """Clamp the pet onto a screen, persist any change, and re-anchor the panel."""
         screens = [screen.availableGeometry() for screen in self.app.screens()]
         position = clamp_to_available_geometry(position, self.pet.size(), screens)
         if self.pet.pos() != position:
             self.pet.move(position)
-        self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
-        self.settings_store.save(self.settings)
+        if (self.settings.pet_x, self.settings.pet_y) != (position.x(), position.y()):
+            self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
+            self._save_settings()
         if self.panel.isVisible():
             self._position_panel()
+
+    def _save_settings(self) -> None:
+        try:
+            self.settings_store.save(self.settings)
+        except OSError:
+            logger.warning("Cannot save settings", exc_info=True)
 
     def _screen_added(self, screen) -> None:
         screen.availableGeometryChanged.connect(self._screen_geometry_changed)
@@ -236,17 +342,12 @@ class AppController(QObject):
 
     def _screen_geometry_changed(self, *args) -> None:
         del args
-        screens = [screen.availableGeometry() for screen in self.app.screens()]
-        position = clamp_to_available_geometry(self.pet.pos(), self.pet.size(), screens)
-        if self.pet.pos() != position:
-            self.pet.move(position)
-        self.settings = replace(self.settings, pet_x=position.x(), pet_y=position.y())
-        self.settings_store.save(self.settings)
-        if self.panel.isVisible():
-            self._position_panel()
+        self._settle_pet(self.pet.pos())
 
     def _tasks_changed(self) -> None:
         unfinished = self._has_unfinished_tasks()
+        if unfinished is None:
+            return
         self._had_unfinished = unfinished
         if unfinished and self.celebrate_timer.isActive():
             self.celebrate_timer.stop()
@@ -255,6 +356,8 @@ class AppController(QObject):
     def _completion_changed(self, todo_id: int, completed: bool) -> None:
         del todo_id, completed
         unfinished = self._has_unfinished_tasks()
+        if unfinished is None:
+            return
         celebrate = self._had_unfinished is True and not unfinished
         self._had_unfinished = unfinished
         if celebrate:
@@ -266,14 +369,27 @@ class AppController(QObject):
 
     def _update_pet_attention(self) -> None:
         unfinished = self._has_unfinished_tasks()
+        if unfinished is None:
+            return
         self._had_unfinished = unfinished
         self._apply_pet_attention(unfinished)
 
-    def _has_unfinished_tasks(self) -> bool:
-        return any(
-            not todo.completed
-            for todo in self.database.list_dashboard(self._today_provider())
-        )
+    def _has_unfinished_tasks(self) -> bool | None:
+        """Only today's open tasks drive the pet's attention and celebration.
+
+        Older carry-over tasks are shown in the panel but deliberately ignored
+        here; otherwise one stale task keeps the red dot on forever and the
+        "all done" celebration can never happen.
+
+        Returns None when the database cannot be read: callers then keep the
+        pet as it is rather than treating the failure as "all done" (which
+        would clear the attention state and could even trigger a celebration).
+        """
+        try:
+            return self.database.has_unfinished_on(self._today_provider())
+        except sqlite3.Error:
+            logger.warning("Cannot read today's task state", exc_info=True)
+            return None
 
     def _apply_pet_attention(self, unfinished: bool) -> None:
         self.pet.set_attention_visible(unfinished)
@@ -289,6 +405,10 @@ class AppController(QObject):
         self.midnight_timer.start(min(milliseconds, 2_147_483_647))
 
     def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        # On macOS a click on the menu-bar item opens its menu (which has
+        # "显示今日任务"); toggling the panel as well would fight the menu.
+        if IS_MACOS:
+            return
         if reason in (
             QSystemTrayIcon.ActivationReason.Trigger,
             QSystemTrayIcon.ActivationReason.DoubleClick,
@@ -300,6 +420,7 @@ class AppController(QObject):
         try:
             self.startup_manager.set_enabled(enabled)
         except OSError:
+            logger.warning("Cannot change launch-at-login", exc_info=True)
             self.startup_action.setChecked(previous)
             self.pet.set_startup_enabled(previous)
             self.tray.showMessage(
@@ -311,4 +432,4 @@ class AppController(QObject):
         self.startup_action.setChecked(enabled)
         self.pet.set_startup_enabled(enabled)
         self.settings = replace(self.settings, launch_at_startup=enabled)
-        self.settings_store.save(self.settings)
+        self._save_settings()
