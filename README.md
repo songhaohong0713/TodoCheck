@@ -55,7 +55,9 @@ python3.12 -m venv .venv
 
 ## 日志与问题反馈
 
-运行日志位于数据目录下的 `logs/todocheck.log`（Windows：`%LOCALAPPDATA%\TodoCheck\logs`，macOS：`~/Library/Application Support/TodoCheck/logs`），按 1 MB 滚动，保留 3 份。程序出现未处理的错误时会记录到日志并弹出托盘提示。反馈问题时，可从托盘菜单选择“打开日志目录”，附上日志文件。
+运行日志位于数据目录下的 `logs/todocheck.log`（Windows：`%LOCALAPPDATA%\TodoCheck\logs`，macOS：`~/Library/Application Support/TodoCheck/logs`），按 1 MB 滚动，保留 3 份。程序出现未处理的错误时会记录到日志并弹出托盘提示。
+
+**反馈问题**：在托盘菜单或小鸡右键菜单选择“反馈问题…”，会在浏览器中打开本项目的 GitHub 问题表单（已自动填写版本和系统信息，不含个人信息），同时打开日志目录，把 `todocheck.log` 拖进表单即可。提交需要 GitHub 账号。
 
 ## 使用说明
 

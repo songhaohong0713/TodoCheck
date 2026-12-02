@@ -1,0 +1,48 @@
+name: 问题反馈 / Bug report
+description: TodoCheck 出现异常、崩溃或与预期不符的行为
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！从 TodoCheck 托盘菜单选择“反馈问题…”打开本页时，版本和系统信息会自动填好，日志目录也会同时打开。
+        请不要在这里粘贴密码、令牌等敏感信息。
+  - type: textarea
+    id: description
+    attributes:
+      label: 发生了什么
+      description: 你看到的现象，以及你原本期望看到什么。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 点击小鸡打开面板
+        2. ……
+  - type: input
+    id: version
+    attributes:
+      label: TodoCheck 版本
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 操作系统
+      placeholder: "macOS 15.1 (arm64) / Windows 11 (x86_64)"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: |
+        请把日志目录中的 todocheck.log 拖到这里（托盘菜单“打开日志目录”可以找到它）。
+        Windows：%LOCALAPPDATA%\TodoCheck\logs；macOS：~/Library/Application Support/TodoCheck/logs
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或录屏（可选）
