@@ -8,7 +8,8 @@ from typing import Callable
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from app import __version__, paths
+from app import paths
+from app.version import __version__
 from app.controller import AppController
 from app.diagnostics import setup_logging
 from app.macos import hide_dock_icon

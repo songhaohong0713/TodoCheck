@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(SPECPATH).parent
 VERSION = re.search(
-    r'__version__ = "([^"]+)"', (ROOT / "app" / "__init__.py").read_text(encoding="utf-8")
+    r'__version__ = "([^"]+)"', (ROOT / "app" / "version.py").read_text(encoding="utf-8")
 ).group(1)
 RESOURCES = ROOT / "app" / "resources"
 

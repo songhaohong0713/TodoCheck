@@ -23,6 +23,8 @@ from app.pet_assets import PetAssetLoader
 from app.pet_window import PetWindow
 from app.settings import SettingsStore, clamp_to_available_geometry
 from app.startup import StartupBackend, create_startup_manager
+from app.updates import Release, UpdateChecker
+from app.version import __version__
 from app.todo_panel import TodoPanel
 
 
@@ -51,6 +53,7 @@ class AppController(QObject):
         now_provider: Callable[[], datetime] | None = None,
         startup_manager: StartupBackend | None = None,
         log_dir: Path | None = None,
+        update_checker: UpdateChecker | None = None,
     ) -> None:
         super().__init__(app)
         self.app = app
@@ -77,7 +80,9 @@ class AppController(QObject):
             now_provider=self._now_provider,
         )
         self.tray = QSystemTrayIcon(self._tray_icon(), self)
-        self.tray.setToolTip("TodoCheck")
+        self.tray.setToolTip(f"TodoCheck {__version__}")
+        self.update_checker = update_checker or UpdateChecker(__version__, self)
+        self.update_checker.update_available.connect(self._update_available)
         self._build_tray_menu()
         self.midnight_timer = QTimer(self)
         self.midnight_timer.setSingleShot(True)
@@ -149,6 +154,15 @@ class AppController(QObject):
         self.startup_action.triggered.connect(self._set_startup_enabled)
         menu.addAction(self.startup_action)
         menu.addSeparator()
+        self.update_action = QAction("", menu)
+        self.update_action.setVisible(False)
+        self.update_action.triggered.connect(self.open_update_page)
+        menu.addAction(self.update_action)
+        self.check_updates_action = QAction("自动检查更新", menu)
+        self.check_updates_action.setCheckable(True)
+        self.check_updates_action.setChecked(self.settings.check_updates)
+        self.check_updates_action.triggered.connect(self._set_check_updates)
+        menu.addAction(self.check_updates_action)
         self.logs_action = QAction("打开日志目录", menu)
         self.logs_action.triggered.connect(self.open_log_directory)
         menu.addAction(self.logs_action)
@@ -181,6 +195,8 @@ class AppController(QObject):
         self._schedule_midnight_refresh()
         self._current_day = self._today_provider()
         self.day_check_timer.start()
+        if self.settings.check_updates:
+            self.update_checker.start()
         self._run_first_launch()
         if self.database.recovery_backup is not None:
             logger.warning("Corrupt database moved to %s", self.database.recovery_backup)
@@ -257,6 +273,7 @@ class AppController(QObject):
         self.panel.finalize_pending_actions()
         self.midnight_timer.stop()
         self.day_check_timer.stop()
+        self.update_checker.stop()
         self.celebrate_timer.stop()
         self.app.removeEventFilter(self)
         self.panel.close()
@@ -433,6 +450,32 @@ class AppController(QObject):
         # Open the panel once the pet is on screen so it can anchor to it.
         QTimer.singleShot(300, self.show_today)
         self.tray.showMessage(WELCOME_TITLE, WELCOME_MESSAGE, QSystemTrayIcon.MessageIcon.Information)
+
+    def _update_available(self, release: Release) -> None:
+        self.update_action.setText(f"下载新版本 {release.version}")
+        self.update_action.setVisible(True)
+        if self.settings.notified_version == release.version:
+            return
+        self.settings = replace(self.settings, notified_version=release.version)
+        self._save_settings()
+        self.tray.showMessage(
+            "TodoCheck 有新版本",
+            f"{release.version} 已发布，可在菜单中选择“下载新版本”。",
+            QSystemTrayIcon.MessageIcon.Information,
+        )
+
+    def open_update_page(self) -> None:
+        release = self.update_checker.latest
+        if release is not None:
+            QDesktopServices.openUrl(QUrl(release.url))
+
+    def _set_check_updates(self, enabled: bool) -> None:
+        self.settings = replace(self.settings, check_updates=enabled)
+        self._save_settings()
+        if enabled:
+            self.update_checker.start()
+        else:
+            self.update_checker.stop()
 
     def _check_day_rollover(self) -> None:
         """Catch a missed midnight (sleep, clock change) and move to the new day."""

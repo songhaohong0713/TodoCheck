@@ -251,3 +251,30 @@ def test_database_read_failure_keeps_pet_state_and_never_celebrates(controller, 
     assert controller.pet.state == "attention"
     assert controller.pet.attention_visible
     assert not controller.celebrate_timer.isActive()
+
+
+def test_new_release_is_announced_once_and_offered_in_menu(controller, monkeypatch, tmp_path):
+    from app.updates import Release
+
+    shown, opened = [], []
+    monkeypatch.setattr(controller.tray, "showMessage", lambda title, *rest: shown.append(title))
+    monkeypatch.setattr("app.controller.QDesktopServices.openUrl", lambda url: opened.append(url.toString()))
+    release = Release("0.3.0", "https://github.com/songhaohong0713/TodoCheck/releases/tag/v0.3.0")
+    controller.update_checker.latest = release
+
+    controller._update_available(release)
+    controller._update_available(release)  # e.g. the next daily check
+    assert shown == ["TodoCheck 有新版本"]
+    assert controller.update_action.isVisible()
+    assert controller.update_action.text() == "下载新版本 0.3.0"
+    controller.update_action.trigger()
+    assert opened == [release.url]
+
+
+def test_update_checks_can_be_turned_off(controller):
+    controller.start()
+    assert controller.update_checker._timer.isActive()
+    controller.check_updates_action.trigger()
+    assert not controller.settings.check_updates
+    assert not controller.update_checker._timer.isActive()
+    assert not controller.settings_store.load().check_updates
