@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from app import paths
 from app.database import TodoDatabase
+from app.feedback import feedback_url
 from app.diagnostics import crash_reporter
 from app.geometry import place_panel
 from app.macos import IS_MACOS, activate_app, menu_bar_icon
@@ -109,6 +110,7 @@ class AppController(QObject):
         self.pet.startup_changed.connect(self._set_startup_enabled)
         self.pet.hide_requested.connect(self.hide_pet)
         self.pet.exit_requested.connect(self.shutdown)
+        self.pet.feedback_requested.connect(self.report_problem)
         self.panel.dismiss_requested.connect(self.panel.hide)
         self.panel.window_deactivated.connect(
             lambda: QTimer.singleShot(0, self._dismiss_deactivated_panel)
@@ -163,6 +165,9 @@ class AppController(QObject):
         self.check_updates_action.setChecked(self.settings.check_updates)
         self.check_updates_action.triggered.connect(self._set_check_updates)
         menu.addAction(self.check_updates_action)
+        self.feedback_action = QAction("反馈问题…", menu)
+        self.feedback_action.triggered.connect(self.report_problem)
+        menu.addAction(self.feedback_action)
         self.logs_action = QAction("打开日志目录", menu)
         self.logs_action.triggered.connect(self.open_log_directory)
         menu.addAction(self.logs_action)
@@ -263,6 +268,13 @@ class AppController(QObject):
         except OSError:
             logger.warning("Cannot create log directory %s", self.log_dir, exc_info=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.log_dir)))
+
+    def report_problem(self) -> None:
+        """Open a prefilled GitHub issue and the log folder to attach from."""
+        url = feedback_url(__version__)
+        logger.info("Opening feedback form")
+        QDesktopServices.openUrl(url)
+        self.open_log_directory()
 
     def _show_error_notification(self, message: str) -> None:
         self.tray.showMessage("TodoCheck", message, QSystemTrayIcon.MessageIcon.Critical)

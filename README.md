@@ -55,7 +55,9 @@ python3.12 -m venv .venv
 
 ## 日志与问题反馈
 
-运行日志位于数据目录下的 `logs/todocheck.log`（Windows：`%LOCALAPPDATA%\TodoCheck\logs`，macOS：`~/Library/Application Support/TodoCheck/logs`），按 1 MB 滚动，保留 3 份。程序出现未处理的错误时会记录到日志并弹出托盘提示。反馈问题时，可从托盘菜单选择“打开日志目录”，附上日志文件。
+运行日志位于数据目录下的 `logs/todocheck.log`（Windows：`%LOCALAPPDATA%\TodoCheck\logs`，macOS：`~/Library/Application Support/TodoCheck/logs`），按 1 MB 滚动，保留 3 份。程序出现未处理的错误时会记录到日志并弹出托盘提示。
+
+**反馈问题**：在托盘菜单或小鸡右键菜单选择“反馈问题…”，会在浏览器中打开本项目的 GitHub 问题表单（已自动填写版本和系统信息，不含个人信息），同时打开日志目录，把 `todocheck.log` 拖进表单即可。提交需要 GitHub 账号。
 
 ## 使用说明
 
@@ -99,3 +101,9 @@ GitHub Actions 会在 Windows、macOS、Linux 上运行同一套测试。
 ## v1 范围
 
 v1 只内置 `chicken_default` 小鸡宠物，支持任务新增、编辑、完成、删除撤销、日历查看、桌面位置记忆、完成庆祝、托盘恢复和当前用户开机启动。任务数据只保存在本机，不包含账号、云同步、多人协作或其他宠物包。
+
+## 许可
+
+TodoCheck 的源代码、像素美术素材和文档版权归 songhaohong0713 所有，保留所有权利；任何人都可以免费下载和使用官方发布的安装包。详见 [`LICENSE`](LICENSE)。
+
+安装包中包含的第三方组件（Qt / PySide6、Ark Pixel 字体、Python 运行时、PyInstaller 引导程序）分别遵循各自的许可证，见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 和 `licenses/` 目录；这些文件也随 Windows 安装目录和 macOS 安装镜像一起分发。

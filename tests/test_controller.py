@@ -278,3 +278,25 @@ def test_update_checks_can_be_turned_off(controller):
     assert not controller.settings.check_updates
     assert not controller.update_checker._timer.isActive()
     assert not controller.settings_store.load().check_updates
+
+
+def test_feedback_opens_issue_form_and_log_folder(controller, monkeypatch, tmp_path):
+    opened = []
+    monkeypatch.setattr("app.controller.QDesktopServices.openUrl", lambda url: opened.append(url))
+    controller.log_dir = tmp_path / "logs"
+    controller.feedback_action.trigger()
+    assert opened[0].host() == "github.com"
+    assert opened[0].path().endswith("/issues/new")
+    assert Path(opened[1].toLocalFile()) == tmp_path / "logs"
+
+    opened.clear()
+    controller.pet.feedback_requested.emit()
+    assert len(opened) == 2
+
+
+def test_pet_menu_offers_feedback_and_keeps_hide_rule(controller):
+    menu = controller.pet.create_context_menu()
+    labels = [action.text() for action in menu.actions()]
+    assert "反馈问题…" in labels
+    hide = next(action for action in menu.actions() if action.text() == "暂时隐藏")
+    assert hide.isVisible() == controller._tray_available

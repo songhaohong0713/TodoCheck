@@ -22,6 +22,7 @@ class PetWindow(QWidget):
     startup_changed = Signal(bool)
     hide_requested = Signal()
     exit_requested = Signal()
+    feedback_requested = Signal()
 
     DRAG_THRESHOLD = 5
     FRAME_INTERVAL_MS = 180
@@ -193,9 +194,11 @@ class PetWindow(QWidget):
         launch_action.triggered.connect(self.startup_changed)
         launch_action.setVisible(self._startup_available)
         self._startup_action = launch_action
-        menu.addAction("暂时隐藏").triggered.connect(self.hide_requested)
+        hide_action = menu.addAction("暂时隐藏")
+        hide_action.triggered.connect(self.hide_requested)
+        hide_action.setVisible(self._hide_available)
+        menu.addAction("反馈问题…").triggered.connect(self.feedback_requested)
         menu.addAction("退出 TodoCheck").triggered.connect(self.exit_requested)
-        menu.actions()[-2].setVisible(self._hide_available)
         return menu
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802 - Qt API
